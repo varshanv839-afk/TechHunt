@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { ArrowRight, Layers, RefreshCw, Sparkles } from 'lucide-react';
 import { HumanDigitalTwin3D } from '../components/HumanDigitalTwin3D';
+import type { OrganMetadata } from '../components/twin/anatomyBuilder';
 import {
   PRESET_LIFESTYLE_SCENARIOS,
   STATE_VISUALS,
@@ -31,6 +32,7 @@ export const DigitalTwinPage: React.FC<DigitalTwinPageProps> = ({
   onApplyPresetPatch,
   onNavigate,
 }) => {
+  const [selectedOrgan, setSelectedOrgan] = useState<OrganMetadata | null>(null);
   const [aiExplain, setAiExplain] = useState<SystemExplainResponse | null>(null);
   const [explainLoading, setExplainLoading] = useState(false);
   const [explainError, setExplainError] = useState<string | null>(null);
@@ -106,8 +108,12 @@ export const DigitalTwinPage: React.FC<DigitalTwinPageProps> = ({
             highlightedSystems={
               activeSystem ? activeSystem.interconnectedSystems : []
             }
-            onSelectSystem={onSelectSystem}
-            heightClass="h-[640px]"
+            onSelectSystem={(sys) => {
+              if (!sys) setSelectedOrgan(null);
+              onSelectSystem(sys);
+            }}
+            onSelectOrgan={setSelectedOrgan}
+            heightClass="h-[580px] sm:h-[640px] xl:h-[680px]"
           />
         </div>
 
@@ -133,7 +139,7 @@ export const DigitalTwinPage: React.FC<DigitalTwinPageProps> = ({
               <div className="flex items-start justify-between gap-3 border-b border-slate-100 pb-4">
                 <div>
                   <div className="text-[11px] font-medium text-[#2563EB]">
-                    Selected Body System
+                    {selectedOrgan ? `Selected Organ · ${selectedOrgan.name}` : 'Selected Body System'}
                   </div>
                   <h2 className="font-display text-xl font-bold text-[#0B1B36]">
                     {activeSystem.name}
@@ -149,27 +155,59 @@ export const DigitalTwinPage: React.FC<DigitalTwinPageProps> = ({
               </div>
 
               <div className="space-y-3 text-xs leading-relaxed">
+                {selectedOrgan && (
+                  <div className="bg-blue-50/70 border border-blue-100 rounded-xl p-3.5">
+                    <div className="font-semibold text-[#0B1B36] mb-0.5">{selectedOrgan.name}</div>
+                    <p className="text-slate-700">{selectedOrgan.shortDesc}</p>
+                  </div>
+                )}
+
                 <div className="bg-slate-50 border border-slate-100 rounded-xl p-3.5">
-                  <div className="font-semibold text-[#0B1B36] mb-1">Primary Physiological Function</div>
+                  <div className="font-semibold text-[#0B1B36] mb-1">What This System Does</div>
                   <p className="text-slate-600">{activeSystem.anatomicalRole}</p>
                 </div>
 
-                <div className="bg-slate-50 border border-slate-100 rounded-xl p-3.5">
-                  <div className="font-semibold text-[#0B1B36] mb-1">Lifestyle Factors &amp; Relationship</div>
-                  <p className="text-slate-600 mb-2">{activeSystem.howLifestyleRelates}</p>
+                <div className="bg-slate-50 border border-slate-100 rounded-xl p-3.5 space-y-2">
+                  <div className="font-semibold text-[#0B1B36]">
+                    Influencing Daily Lifestyle Factors
+                  </div>
                   <div className="text-[11px] font-medium text-[#2563EB]">
-                    Current inputs: {activeSystem.relevantFactors.join(' · ')}
+                    Active inputs: {activeSystem.relevantFactors.join(' · ')}
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px] text-slate-600 pt-1">
+                    <div className="bg-white border border-slate-200/80 rounded-lg p-2.5">
+                      <span className="font-semibold text-teal-700 block mb-0.5">Nutrition</span>
+                      {activeSystem.lifestyleBreakdown.nutrition}
+                    </div>
+                    <div className="bg-white border border-slate-200/80 rounded-lg p-2.5">
+                      <span className="font-semibold text-violet-700 block mb-0.5">Sleep</span>
+                      {activeSystem.lifestyleBreakdown.sleep}
+                    </div>
+                    <div className="bg-white border border-slate-200/80 rounded-lg p-2.5">
+                      <span className="font-semibold text-amber-700 block mb-0.5">Physical Activity</span>
+                      {activeSystem.lifestyleBreakdown.activity}
+                    </div>
+                    <div className="bg-white border border-slate-200/80 rounded-lg p-2.5">
+                      <span className="font-semibold text-red-700 block mb-0.5">Stress</span>
+                      {activeSystem.lifestyleBreakdown.stress}
+                    </div>
                   </div>
                 </div>
 
-                <div>
-                  <div className="font-semibold text-[#0B1B36] mb-1">
-                    Estimated Response &amp; Over-Time Outlook
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-[11px]">
+                  <div className="bg-slate-50 border border-slate-200/80 rounded-xl p-3">
+                    <div className="font-semibold text-[#0B1B36] mb-1">Possible Short-Term Effects</div>
+                    <p className="text-slate-600">{activeSystem.shortTermEffect}</p>
                   </div>
-                  <p className="text-slate-700">
-                    {activeSystem.internalResponse} {activeSystem.overTimeOutlook}
-                  </p>
+                  <div className="bg-slate-50 border border-slate-200/80 rounded-xl p-3">
+                    <div className="font-semibold text-[#0B1B36] mb-1">Possible Long-Term Effects</div>
+                    <p className="text-slate-600">{activeSystem.longTermEffect}</p>
+                  </div>
                 </div>
+
+                <p className="text-[11px] text-slate-500">
+                  Illustrative anatomical representation &amp; educational lifestyle estimates — not a clinical diagnostic model.
+                </p>
               </div>
 
               {/* Inter-system relationships */}

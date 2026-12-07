@@ -28,6 +28,7 @@ import {
   YAxis,
 } from 'recharts';
 import { HumanDigitalTwin3D } from '../components/HumanDigitalTwin3D';
+import type { OrganMetadata } from '../components/twin/anatomyBuilder';
 import { AnatomicalMiniIcon } from '../components/dashboard/AnatomicalMiniIcon';
 import { BodyConnectionMap } from '../components/dashboard/BodyConnectionMap';
 import { BodyTimeMachine } from '../components/dashboard/BodyTimeMachine';
@@ -125,6 +126,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
   onExploreSystem,
 }) => {
   const [heroSelectedSystem, setHeroSelectedSystem] = useState<BodySystemId | null>(null);
+  const [heroSelectedOrgan, setHeroSelectedOrgan] = useState<OrganMetadata | null>(null);
   const [orbitHighlighted, setOrbitHighlighted] = useState<BodySystemId[]>([]);
   const [orbitLabel, setOrbitLabel] = useState<string | null>(null);
   const [simulatedEntry, setSimulatedEntry] = useState<LifestyleEntry>(currentEntry);
@@ -171,17 +173,20 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
   const handleSelectWingSystem = useCallback((sysId: BodySystemId | null) => {
     setOrbitHighlighted([]);
     setOrbitLabel(null);
+    if (sysId === null) setHeroSelectedOrgan(null);
     setHeroSelectedSystem((prev) => (prev === sysId ? null : sysId));
   }, []);
 
   const handleOrbitHighlight = useCallback((systems: BodySystemId[], label: string) => {
     setHeroSelectedSystem(null);
+    setHeroSelectedOrgan(null);
     setOrbitHighlighted(systems);
     setOrbitLabel(label);
   }, []);
 
   const handleActivateDemo = () => {
     setHeroSelectedSystem('cardiovascular');
+    setHeroSelectedOrgan(null);
     setOrbitHighlighted([]);
     setOrbitLabel(null);
     onStartDemoMode();
@@ -435,84 +440,111 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
               {LEFT_WING_SYSTEMS.map((sysId) => renderSystemIndicatorCard(sysId, 'left'))}
             </div>
 
-            {/* Centerpiece: 3D Human Anatomical Model */}
+            {/* Centerpiece: Large Prominent 3D Human Anatomical Model */}
             <div className="xl:col-span-6 order-1 xl:order-2 space-y-3">
-              <div className="relative rounded-2xl p-2 border border-cyan-400/35 bg-[#091532] shadow-[0_0_45px_rgba(37,99,235,0.22)] overflow-hidden">
-                <svg
-                  viewBox="0 0 400 400"
-                  className="pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-[460px] h-[460px] opacity-35 animate-orbit-slow"
-                  aria-hidden="true"
-                >
-                  <circle
-                    cx="200"
-                    cy="200"
-                    r="188"
-                    fill="none"
-                    stroke="rgba(56,189,248,0.55)"
-                    strokeWidth="1.2"
-                    strokeDasharray="10 12"
-                  />
-                </svg>
-                <div className="relative">
-                  <HumanDigitalTwin3D
-                    model={twinModel}
-                    selectedSystem={heroSelectedSystem}
-                    highlightedSystems={activeHeroHighlighted}
-                    activeConnectionLabel={
-                      activeHeroSystem ? activeHeroSystem.name : orbitLabel
-                    }
-                    onSelectSystem={handleSelectWingSystem}
-                    heightClass="h-[500px] md:h-[540px]"
-                  />
-                </div>
+              <div className="relative rounded-2xl p-1.5 border border-cyan-400/35 bg-[#040916] shadow-[0_0_52px_rgba(37,99,235,0.26)] overflow-hidden">
+                <HumanDigitalTwin3D
+                  model={twinModel}
+                  selectedSystem={heroSelectedSystem}
+                  highlightedSystems={activeHeroHighlighted}
+                  activeConnectionLabel={
+                    activeHeroSystem ? activeHeroSystem.name : orbitLabel
+                  }
+                  onSelectSystem={handleSelectWingSystem}
+                  onSelectOrgan={setHeroSelectedOrgan}
+                  heightClass="h-[580px] sm:h-[620px] xl:h-[660px]"
+                />
               </div>
 
-              {/* Selected System Readout Bar below 3D Twin */}
-              <div className="rounded-xl border border-slate-700/80 bg-[#0A1633]/95 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              {/* Selected System & Lifestyle Connection Readout Bar below 3D Twin */}
+              <div className="rounded-xl border border-slate-700/80 bg-[#0A1633]/95 p-4 space-y-3">
                 {activeHeroSystem ? (
                   <>
-                    <div className="space-y-1 min-w-0">
-                      <div className="flex flex-wrap items-center gap-2 text-xs">
-                        <span className="font-display font-bold text-white">
-                          {activeHeroSystem.name}
-                        </span>
-                        <span className="text-slate-500">·</span>
-                        <span
-                          className="font-semibold"
-                          style={{ color: STATE_VISUALS[activeHeroSystem.state].hex }}
-                        >
-                          {activeHeroSystem.stateLabel} ({activeHeroSystem.estimatedAlignment}%)
-                        </span>
+                    <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+                      <div className="space-y-1 min-w-0">
+                        <div className="flex flex-wrap items-center gap-2 text-xs">
+                          <span className="font-display font-bold text-white">
+                            {heroSelectedOrgan ? `${heroSelectedOrgan.name} · ${activeHeroSystem.shortLabel}` : activeHeroSystem.name}
+                          </span>
+                          <span className="text-slate-500">·</span>
+                          <span
+                            className="font-semibold"
+                            style={{ color: STATE_VISUALS[activeHeroSystem.state].hex }}
+                          >
+                            {activeHeroSystem.stateLabel} ({activeHeroSystem.estimatedAlignment}%)
+                          </span>
+                        </div>
+                        <p className="text-xs text-slate-300 leading-relaxed">
+                          <strong className="text-cyan-300">What it does: </strong>
+                          {activeHeroSystem.anatomicalRole}
+                        </p>
+                        <div className="text-[11px] text-cyan-200">
+                          <span className="text-slate-400">Influencing habits: </span>
+                          {activeHeroSystem.relevantFactors.join(' · ')}
+                        </div>
                       </div>
-                      <p className="text-xs text-slate-300 leading-relaxed">
-                        {activeHeroSystem.internalResponse}
-                      </p>
-                      <div className="text-[11px] text-cyan-300">
+                      <button
+                        type="button"
+                        onClick={() => onExploreSystem(activeHeroSystem.systemId)}
+                        className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold transition-colors shrink-0 cursor-pointer whitespace-nowrap"
+                      >
+                        Open in Full Twin
+                        <ArrowUpRight className="w-4 h-4" />
+                      </button>
+                    </div>
+
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-2 text-[11px] pt-2 border-t border-slate-800/90">
+                      <div className="rounded-lg bg-[#081129] border border-slate-800 px-3 py-2 text-slate-300">
+                        <span className="font-semibold text-teal-300">Nutrition: </span>
+                        {activeHeroSystem.lifestyleBreakdown.nutrition}
+                      </div>
+                      <div className="rounded-lg bg-[#081129] border border-slate-800 px-3 py-2 text-slate-300">
+                        <span className="font-semibold text-violet-300">Sleep: </span>
+                        {activeHeroSystem.lifestyleBreakdown.sleep}
+                      </div>
+                      <div className="rounded-lg bg-[#081129] border border-slate-800 px-3 py-2 text-slate-300">
+                        <span className="font-semibold text-amber-300">Physical Activity: </span>
+                        {activeHeroSystem.lifestyleBreakdown.activity}
+                      </div>
+                      <div className="rounded-lg bg-[#081129] border border-slate-800 px-3 py-2 text-slate-300">
+                        <span className="font-semibold text-red-300">Stress: </span>
+                        {activeHeroSystem.lifestyleBreakdown.stress}
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-2 text-[11px]">
+                      <div className="rounded-lg bg-[#071024] border border-cyan-400/20 px-3 py-2 text-slate-300">
+                        <span className="font-semibold text-cyan-300">Short-Term Possibility: </span>
+                        {activeHeroSystem.shortTermEffect}
+                      </div>
+                      <div className="rounded-lg bg-[#071024] border border-cyan-400/20 px-3 py-2 text-slate-300">
+                        <span className="font-semibold text-emerald-300">Long-Term Possibility: </span>
+                        {activeHeroSystem.longTermEffect}
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] text-slate-400">
+                      <span>
                         Connected systems:{' '}
                         {activeHeroSystem.interconnectedSystems
                           .map((id) => SYSTEM_META[id].shortLabel)
                           .join(' · ')}
-                      </div>
+                      </span>
+                      <span>
+                        Illustrative anatomy &amp; educational lifestyle estimate — not a diagnostic model
+                      </span>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => onExploreSystem(activeHeroSystem.systemId)}
-                      className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold transition-colors shrink-0 cursor-pointer whitespace-nowrap"
-                    >
-                      Open in Full Twin
-                      <ArrowUpRight className="w-4 h-4" />
-                    </button>
                   </>
                 ) : (
-                  <>
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                     <div className="space-y-1">
                       <div className="text-xs font-semibold text-white">
                         {orbitLabel
                           ? `Synced Highlight: ${orbitLabel} (${activeHeroHighlighted.map((id) => SYSTEM_META[id].shortLabel).join(', ')})`
-                          : 'Whole-Body Digital Twin Active'}
+                          : 'Whole-Body Holographic Digital Twin Active'}
                       </div>
                       <p className="text-xs text-slate-300">
-                        Click any of the six system indicators, drag inside the 3D viewport, or explore the What-If Simulator and Connection Network below.
+                        Rotate 360°, zoom in, or click any internal organ or system card to inspect nutrition, sleep, activity, and stress connections.
                       </p>
                     </div>
                     <button
@@ -523,7 +555,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                       Full Digital Twin Page
                       <ArrowRight className="w-4 h-4" />
                     </button>
-                  </>
+                  </div>
                 )}
               </div>
             </div>

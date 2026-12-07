@@ -84,6 +84,14 @@ export interface SystemInsight {
   howLifestyleRelates: string;
   internalResponse: string;
   overTimeOutlook: string;
+  lifestyleBreakdown: {
+    nutrition: string;
+    sleep: string;
+    activity: string;
+    stress: string;
+  };
+  shortTermEffect: string;
+  longTermEffect: string;
   interconnectedSystems: BodySystemId[];
 }
 

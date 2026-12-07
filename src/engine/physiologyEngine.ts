@@ -454,6 +454,20 @@ export function evaluateTwinModel(entry: LifestyleEntry): TwinModelOutput {
         cardioScore >= 72
           ? 'Consistent aerobic movement and recovery support enduring stamina and calmer resting circulation.'
           : 'Repeated high stress with short sleep may keep cardiovascular recovery fatigued over time.',
+      lifestyleBreakdown: {
+        nutrition: `Nutrition (${entry.nutritionQuality}/10): Balanced electrolytes, fiber, and healthy fats support vascular comfort and steady energy delivery.`,
+        sleep: `Sleep (${entry.sleepHours}h): Deep sleep provides the nocturnal parasympathetic dip that lets heart workload recover.`,
+        activity: `Activity (${entry.activityDurationMin}m): Rhythmic movement improves stroke efficiency and peripheral blood circulation.`,
+        stress: `Stress (${entry.stressLevel}/10): Elevated pressure raises sympathetic alertness signals, tightening vascular tone.`,
+      },
+      shortTermEffect:
+        stressFactor >= 7 || entry.sleepHours < 6
+          ? 'Possible short-term elevated resting alertness, faster visual pulse cadence, and afternoon energy dips.'
+          : 'Possible calmer resting heart rhythm, steady peripheral warmth, and responsive endurance.',
+      longTermEffect:
+        cardioScore >= 72
+          ? 'May gradually support stronger aerobic stamina, vascular flexibility, and resilient autonomic recovery.'
+          : 'Sustained stress and low movement over months may leave baseline circulatory recovery feeling taxed.',
       interconnectedSystems: SYSTEM_META.cardiovascular.interconnectedSystems,
     },
     respiratory: {
@@ -478,6 +492,20 @@ export function evaluateTwinModel(entry: LifestyleEntry): TwinModelOutput {
         respScore >= 72
           ? 'Supports comfortable breath depth during activity and unhurried resting cadence.'
           : 'Low movement paired with prolonged seated posture can gradually restrict deep ribcage expansion.',
+      lifestyleBreakdown: {
+        nutrition: `Nutrition & Hydration (${entry.waterLiters}L): Hydration keeps airway mucosal linings lubricated for smooth gas exchange.`,
+        sleep: `Sleep (${entry.sleepHours}h): Restorative rest regulates overnight breathing rhythm and ventilatory drive.`,
+        activity: `Activity (${entry.activityDurationMin}m): Aerobic effort trains diaphragm excursion and alveolar oxygen uptake.`,
+        stress: `Stress (${entry.stressLevel}/10): High tension often triggers rapid upper-chest breathing instead of calm diaphragmatic breaths.`,
+      },
+      shortTermEffect:
+        stressFactor >= 7
+          ? 'Possible shallower chest breathing and tighter diaphragm rhythm during high-pressure hours.'
+          : 'Possible fuller diaphragmatic rib expansion and smooth oxygen delivery during exertion.',
+      longTermEffect:
+        respScore >= 72
+          ? 'May reinforce efficient lung capacity usage, calmer baseline breath rate, and movement stamina.'
+          : 'Prolonged sedentary desk posture and chronic tension can reinforce shallow breathing habits.',
       interconnectedSystems: SYSTEM_META.respiratory.interconnectedSystems,
     },
     muscular: {
@@ -504,6 +532,20 @@ export function evaluateTwinModel(entry: LifestyleEntry): TwinModelOutput {
         muscularScore >= 72
           ? 'Gradual improvements in functional strength, posture endurance, and lean physical tone.'
           : 'Under-recovered exertion or prolonged sitting can contribute to muscular stiffness and slower stamina.',
+      lifestyleBreakdown: {
+        nutrition: `Nutrition (${entry.nutritionQuality}/10): Protein and complex carbohydrates supply amino acids and glycogen for muscle repair.`,
+        sleep: `Sleep (${entry.sleepHours}h): Deep sleep stages drive protein synthesis and neuromuscular tissue restoration.`,
+        activity: `Activity (${entry.activityDurationMin}m): Mechanical load signals muscle fibers to maintain tone and endurance.`,
+        stress: `Stress (${entry.stressLevel}/10): Persistent tension increases baseline neck/shoulder guarding and slows tissue recovery.`,
+      },
+      shortTermEffect:
+        entry.sleepHours < 6.5
+          ? 'Possible lingering post-activity soreness, neck/shoulder tightness, and earlier muscular fatigue.'
+          : 'Possible responsive muscle readiness, comfortable mobility, and steady postural endurance.',
+      longTermEffect:
+        muscularScore >= 72
+          ? 'May promote balanced lean muscle resilience, joint stability, and sustainable physical energy.'
+          : 'Repeated under-recovery or low movement can contribute to deconditioning and postural stiffness.',
       interconnectedSystems: SYSTEM_META.muscular.interconnectedSystems,
     },
     skeletal: {
@@ -528,6 +570,20 @@ export function evaluateTwinModel(entry: LifestyleEntry): TwinModelOutput {
         skeletalScore >= 72
           ? 'Reinforces upright posture alignment, joint mobility, and structural resilience.'
           : 'Months of heavy screen posture without movement breaks may promote neck stiffness and shoulder rounding.',
+      lifestyleBreakdown: {
+        nutrition: `Nutrition (${entry.nutritionQuality}/10): Mineral-rich whole foods and hydration support bone matrix and joint cartilage comfort.`,
+        sleep: `Sleep (${entry.sleepHours}h): Horizontal rest decompresses spinal discs after a full day of upright gravity load.`,
+        activity: `Activity (${entry.activityDurationMin}m): Impact and resistance loading encourage bone density maintenance and joint lubrication.`,
+        stress: `Stress & Screen (${entry.screenTimeHours}h): High stress + prolonged desk focus often locks the upper spine into forward slump.`,
+      },
+      shortTermEffect:
+        entry.screenTimeHours >= 8
+          ? 'Possible end-of-day cervical/lumbar stiffness and compressed thoracic posture.'
+          : 'Possible smoother joint range of motion and comfortable upright spinal alignment.',
+      longTermEffect:
+        skeletalScore >= 72
+          ? 'May support enduring bone resilience, mobile hips/shoulders, and balanced posture.'
+          : 'Chronic sedentary posture over time may encourage rounded shoulders and lower-back rigidity.',
       interconnectedSystems: SYSTEM_META.skeletal.interconnectedSystems,
     },
     digestive: {
@@ -552,6 +608,20 @@ export function evaluateTwinModel(entry: LifestyleEntry): TwinModelOutput {
         digestScore >= 72
           ? 'Supports steady metabolic comfort, gut balance, and reliable nutrient absorption.'
           : 'Repeated rushed eating under stress may lead to uneven energy dips and digestive sensitivity.',
+      lifestyleBreakdown: {
+        nutrition: `Nutrition (${entry.nutritionQuality}/10, ${entry.eatingPattern.replace('_', ' ')}): Fiber diversity and unhurried meal timing support enzyme flow and microbiome balance.`,
+        sleep: `Sleep (${entry.sleepHours}h): Consistent sleep anchors circadian gut motility and overnight metabolic repair.`,
+        activity: `Activity (${entry.activityDurationMin}m): Gentle upright movement stimulates natural intestinal peristalsis.`,
+        stress: `Stress (${entry.stressLevel}/10): Alertness hormones divert blood flow away from calm gut processing via the vagal axis.`,
+      },
+      shortTermEffect:
+        digestCls.state === 'strained'
+          ? 'Possible post-meal heaviness, slower gastric transit, or uneven afternoon energy.'
+          : 'Possible steady nutrient absorption, light digestive comfort, and even energy release.',
+      longTermEffect:
+        digestScore >= 72
+          ? 'May cultivate resilient gut microbiome harmony and dependable metabolic rhythm.'
+          : 'Repeated late, rushed meals under stress may increase digestive sensitivity over months.',
       interconnectedSystems: SYSTEM_META.digestive.interconnectedSystems,
     },
     nervous: {
@@ -576,6 +646,20 @@ export function evaluateTwinModel(entry: LifestyleEntry): TwinModelOutput {
         nervousScore >= 72
           ? 'Builds steadier emotional resilience, sharper concentration, and consistent sleep quality.'
           : 'Accumulated sleep debt and digital overload can appear externally as mental fatigue and facial/jaw tension.',
+      lifestyleBreakdown: {
+        nutrition: `Nutrition (${entry.nutritionQuality}/10) & Hydration (${entry.waterLiters}L): Steady glucose and hydration keep neural signaling crisp without brain fog.`,
+        sleep: `Sleep (${entry.sleepHours}h): Consolidates memory, clears neural metabolic byproducts, and resets emotional regulation.`,
+        activity: `Activity (${entry.activityDurationMin}m): Boosts cerebral circulation and helps discharge sympathetic stress tension.`,
+        stress: `Stress (${entry.stressLevel}/10) & Screens (${entry.screenTimeHours}h): Sustained cognitive overload keeps alertness circuits firing late into the evening.`,
+      },
+      shortTermEffect:
+        nervousCls.state === 'strained'
+          ? 'Possible scattered attention, sensory fatigue, and difficulty winding down before sleep.'
+          : 'Possible clear cognitive focus, balanced mood reactivity, and smooth parasympathetic recovery.',
+      longTermEffect:
+        nervousScore >= 72
+          ? 'May strengthen stress resilience, restorative sleep depth, and sustained mental stamina.'
+          : 'Chronic sleep restriction and digital strain may build persistent cognitive fatigue over time.',
       interconnectedSystems: SYSTEM_META.nervous.interconnectedSystems,
     },
   };
