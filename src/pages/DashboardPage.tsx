@@ -201,7 +201,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
           'radial-gradient(ellipse 75% 42% at 50% 10%, rgba(37, 99, 235, 0.18), rgba(5, 10, 23, 0))',
       }}
     >
-      <div className="max-w-[1360px] mx-auto space-y-7">
+      <div className="max-w-[1440px] mx-auto space-y-7">
         {/* Command Center Header */}
         <header className="rounded-2xl border border-cyan-400/20 bg-[#081229]/85 backdrop-blur-md p-5 md:p-6 flex flex-col xl:flex-row xl:items-center justify-between gap-5">
           <div className="space-y-1.5">

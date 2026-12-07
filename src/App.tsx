@@ -570,7 +570,7 @@ export default function App() {
             className={
               activeSection === 'dashboard'
                 ? 'flex-1 w-full bg-[#050A17] text-slate-100'
-                : 'flex-1 max-w-[1320px] w-full mx-auto px-5 py-6'
+                : 'flex-1 max-w-[1440px] w-full mx-auto px-5 py-6'
             }
           >
             {activeSection === 'dashboard' && (

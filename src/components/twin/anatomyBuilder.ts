@@ -1,6 +1,14 @@
 import * as THREE from 'three';
 import type { BodySystemId } from '../../types/bodyverse';
 
+export type AnatomicalLayerId =
+  | 'skin'
+  | 'organs'
+  | 'muscles'
+  | 'vessels'
+  | 'nervous'
+  | 'skeletal';
+
 export interface OrganMetadata {
   organId: string;
   systemId: BodySystemId;
@@ -23,6 +31,15 @@ export interface BuiltTwinAnatomy {
   wireMat: THREE.MeshBasicMaterial;
   systemGroups: Record<BodySystemId, THREE.Group>;
   systemMaterials: Record<BodySystemId, THREE.MeshStandardMaterial[]>;
+  lungShaderMat: THREE.ShaderMaterial;
+  layerTargets: {
+    skin: THREE.Object3D[];
+    organs: THREE.Object3D[];
+    muscles: THREE.Object3D[];
+    vessels: THREE.Object3D[];
+    nervous: THREE.Object3D[];
+    skeletal: THREE.Object3D[];
+  };
   heartGroup: THREE.Group;
   lungsGroup: THREE.Group;
   diaphragmMesh: THREE.Mesh;
@@ -41,12 +58,12 @@ export interface BuiltTwinAnatomy {
 }
 
 export const ANATOMICAL_SYSTEM_COLORS: Record<BodySystemId, number> = {
-  cardiovascular: 0xef4444,
-  respiratory: 0x38bdf8,
-  muscular: 0xf59e0b,
-  skeletal: 0xe2e8f0,
-  digestive: 0x2dd4bf,
-  nervous: 0xa78bfa,
+  cardiovascular: 0xff2a4b, // Bright glowing red
+  respiratory: 0x38bdf8, // Cyan-blue & pink highlights
+  muscular: 0x3b82f6, // Sculpted electric-blue / amber highlight when focused
+  skeletal: 0x93c5fd, // Translucent ice-blue scaffold
+  digestive: 0xf97316, // Warm orange & golden highlights
+  nervous: 0xf43f5e, // Glowing pink/red brain & neural pathways
 };
 
 function createMuscleStriationTexture(maxAnisotropy: number): THREE.CanvasTexture {
@@ -57,7 +74,7 @@ function createMuscleStriationTexture(maxAnisotropy: number): THREE.CanvasTextur
   ctx.fillStyle = '#ffffff';
   ctx.fillRect(0, 0, 256, 256);
   for (let y = 0; y < 256; y += 5) {
-    ctx.fillStyle = y % 10 === 0 ? 'rgba(60, 10, 10, 0.22)' : 'rgba(255, 220, 180, 0.1)';
+    ctx.fillStyle = y % 10 === 0 ? 'rgba(15, 23, 42, 0.25)' : 'rgba(186, 230, 253, 0.14)';
     ctx.fillRect(0, y, 256, 2);
   }
   const tex = new THREE.CanvasTexture(canvas);
@@ -74,10 +91,10 @@ function createBrainCorticalTexture(maxAnisotropy: number): THREE.CanvasTexture 
   canvas.width = 256;
   canvas.height = 256;
   const ctx = canvas.getContext('2d')!;
-  ctx.fillStyle = '#e5dbff';
+  ctx.fillStyle = '#fda4af';
   ctx.fillRect(0, 0, 256, 256);
 
-  ctx.strokeStyle = 'rgba(76, 29, 149, 0.35)';
+  ctx.strokeStyle = 'rgba(159, 18, 57, 0.42)';
   ctx.lineWidth = 4;
   for (let i = 0; i < 28; i++) {
     ctx.beginPath();
@@ -97,10 +114,6 @@ function createBrainCorticalTexture(maxAnisotropy: number): THREE.CanvasTexture 
   return tex;
 }
 
-/**
- * Generates a continuous sculpted anatomical surface by lofting asymmetric elliptical rings
- * along Y with subtle front/back contour modulation (chest, spine furrow, waist, hips).
- */
 interface TorsoSlice {
   y: number;
   rx: number;
@@ -111,7 +124,7 @@ interface TorsoSlice {
   spineGroove?: number;
 }
 
-function buildLoftedTorsoGeometry(slices: TorsoSlice[], radialSegs = 44): THREE.BufferGeometry {
+function buildLoftedTorsoGeometry(slices: TorsoSlice[], radialSegs = 48): THREE.BufferGeometry {
   const positions: number[] = [];
   const uvs: number[] = [];
   const indices: number[] = [];
@@ -125,15 +138,13 @@ function buildLoftedTorsoGeometry(slices: TorsoSlice[], radialSegs = 44): THREE.
       const cosT = Math.cos(theta);
       const sinT = Math.sin(theta);
 
-      let rx = s.rx;
-      // Smoothly differentiate anterior (+Z) and posterior (-Z) depth
+      const rx = s.rx;
       let rz = sinT >= 0 ? s.zFront : s.zBack;
 
-      // Subtle anatomical sternum / pec / spinal groove shaping
       if (s.chestNotch && sinT > 0.25) {
         const frontCenter = Math.exp(-Math.pow(cosT / 0.22, 2));
         const pecBulge = Math.exp(-Math.pow((Math.abs(cosT) - 0.45) / 0.28, 2));
-        rz += s.chestNotch * (pecBulge * 0.012 - frontCenter * 0.01);
+        rz += s.chestNotch * (pecBulge * 0.013 - frontCenter * 0.01);
       }
       if (s.spineGroove && sinT < -0.35) {
         const backCenter = Math.exp(-Math.pow(cosT / 0.22, 2));
@@ -173,18 +184,14 @@ interface LimbStation {
   rz: number;
 }
 
-/**
- * Generates a continuous, smooth tapered limb geometry along a 3D anatomical path
- * (zero disconnected capsules or ball joints).
- */
 function buildLoftedLimbGeometry(
   stations: LimbStation[],
-  radialSegs = 22,
+  radialSegs = 24,
   capEnds = true
 ): THREE.BufferGeometry {
   const curvePts = stations.map((st) => new THREE.Vector3(...st.pos));
   const curve = new THREE.CatmullRomCurve3(curvePts);
-  const steps = Math.max(24, stations.length * 6);
+  const steps = Math.max(26, stations.length * 6);
   const frames = curve.computeFrenetFrames(steps, false);
 
   const positions: number[] = [];
@@ -259,10 +266,6 @@ function buildLoftedLimbGeometry(
   return geo;
 }
 
-/**
- * Builds a custom variable-radius curved organ geometry (ideal for the J-shaped stomach,
- * aortic arch, and segmented colon).
- */
 function buildVariableTubeGeometry(
   points: [number, number, number][],
   radii: number[],
@@ -358,15 +361,17 @@ export function buildHumanDigitalTwinAnatomy(
   const muscleTex = track(createMuscleStriationTexture(maxAnisotropy));
   const brainTex = track(createBrainCorticalTexture(maxAnisotropy));
 
-  // Holographic Glass-Like Fresnel Shader Material for semi-transparent human shell
+  // Glowing Electric-Blue & Cyan Translucent Human Skin Shader
+  // Gives a complete human silhouette with luminous blue skin while letting colorful organs glow cleanly inside!
   const shellMat = track(
     new THREE.ShaderMaterial({
       uniforms: {
         uTime: { value: 0 },
-        uColor: { value: new THREE.Color(0x0ea5e9) },
-        uRimColor: { value: new THREE.Color(0xe0f2fe) },
-        uOpacity: { value: 0.28 },
-        uScanIntensity: { value: 0.48 },
+        uBodyColor: { value: new THREE.Color(0x0284c7) },
+        uDeepColor: { value: new THREE.Color(0x1d4ed8) },
+        uRimColor: { value: new THREE.Color(0x67e8f9) },
+        uOpacity: { value: 0.42 },
+        uScanIntensity: { value: 0.55 },
       },
       vertexShader: `
         varying vec3 vNormal;
@@ -383,7 +388,8 @@ export function buildHumanDigitalTwinAnatomy(
       `,
       fragmentShader: `
         uniform float uTime;
-        uniform vec3 uColor;
+        uniform vec3 uBodyColor;
+        uniform vec3 uDeepColor;
         uniform vec3 uRimColor;
         uniform float uOpacity;
         uniform float uScanIntensity;
@@ -396,20 +402,30 @@ export function buildHumanDigitalTwinAnatomy(
           vec3 N = normalize(vNormal);
           vec3 V = normalize(vViewPos);
           float ndotv = clamp(abs(dot(N, V)), 0.0, 1.0);
-          float fresnel = pow(1.0 - ndotv, 2.2);
-          float specRim = pow(1.0 - ndotv, 5.0);
+          float fresnel = pow(1.0 - ndotv, 1.85);
+          float specRim = pow(1.0 - ndotv, 4.2);
 
-          // Dual smooth biometric scan beams sweeping gently
-          float scanPos = mod(uTime * 0.24, 2.2) - 0.18;
-          float scanLine = exp(-pow((vWorldPos.y - scanPos) / 0.038, 2.0)) * uScanIntensity;
+          // Studio-style anatomical curvature shading on blue holographic skin
+          vec3 lightDir = normalize(vec3(0.35, 0.72, 0.6));
+          float diffuse = max(dot(N, lightDir), 0.0);
 
-          // Fine holographic horizontal & meridian telemetry lines
-          float horizGrid = smoothstep(0.95, 1.0, abs(sin(vWorldPos.y * 56.0))) * 0.09;
-          float vertGrid = smoothstep(0.975, 1.0, abs(sin(vWorldPos.x * 48.0))) * 0.05;
+          // Smooth sweeping biometric holographic scanner band
+          float scanPos = mod(uTime * 0.28, 2.2) - 0.18;
+          float scanBand = exp(-pow((vWorldPos.y - scanPos) / 0.045, 2.0)) * uScanIntensity;
 
-          vec3 baseBody = mix(uColor * 0.65, uRimColor, fresnel * 0.9 + specRim * 0.45);
-          vec3 col = baseBody + vec3(0.65, 0.96, 1.0) * (scanLine + horizGrid + vertGrid + specRim * 0.35);
-          float alpha = clamp(uOpacity * (0.09 + fresnel * 1.25 + specRim * 0.45) + scanLine * 0.28 + horizGrid * 0.14, 0.015, 0.7);
+          // Subtle micro contour bands (very soft, never CAD wireframe)
+          float contour = smoothstep(0.96, 1.0, abs(sin(vWorldPos.y * 42.0))) * 0.06;
+
+          vec3 skinTone = mix(uDeepColor * 0.78, uBodyColor * (0.95 + diffuse * 0.45), 0.5 + 0.5 * diffuse);
+          vec3 col = mix(skinTone, uRimColor, clamp(fresnel * 0.88 + specRim * 0.45, 0.0, 1.0));
+          col += vec3(0.45, 0.92, 1.0) * (scanBand + contour + specRim * 0.42);
+
+          // Clear translucent window in upper chest/abdomen/head so organs shine vividly, richer blue skin on limbs/edges
+          float alpha = clamp(
+            uOpacity * (0.34 + fresnel * 1.15 + specRim * 0.35) + scanBand * 0.24,
+            0.14,
+            0.84
+          );
 
           gl_FragColor = vec4(col, alpha);
         }
@@ -420,12 +436,13 @@ export function buildHumanDigitalTwinAnatomy(
     })
   );
 
+  // Wireframe mesh hidden by default (only gently revealed in X-Ray view mode)
   const wireMat = track(
     new THREE.MeshBasicMaterial({
-      color: 0x7dd3fc,
+      color: 0x38bdf8,
       wireframe: true,
       transparent: true,
-      opacity: 0.038,
+      opacity: 0.0,
       depthWrite: false,
     })
   );
@@ -433,88 +450,93 @@ export function buildHumanDigitalTwinAnatomy(
   const addShellGeometry = (geo: THREE.BufferGeometry) => {
     track(geo);
     const mesh = new THREE.Mesh(geo, shellMat);
-    mesh.renderOrder = 6;
+    mesh.renderOrder = 8;
     bodyShellGroup.add(mesh);
 
     const wire = new THREE.Mesh(geo, wireMat);
     wire.scale.setScalar(1.003);
-    wire.renderOrder = 5;
+    wire.renderOrder = 7;
     bodyShellGroup.add(wire);
     return mesh;
   };
 
-  // 1. Continuous Sculpted Torso -> Pelvis -> Neck -> Head Profile (0.76m to 1.82m)
+  // 1. Continuous Sculpted Full-Body Human Silhouette (0.00m feet to 1.825m crown)
   const torsoSlices: TorsoSlice[] = [
-    { y: 0.78, rx: 0.06, zFront: 0.06, zBack: 0.06, zCenter: 0.0 },
-    { y: 0.82, rx: 0.142, zFront: 0.092, zBack: 0.098, zCenter: 0.0 }, // Pelvic base
-    { y: 0.89, rx: 0.172, zFront: 0.105, zBack: 0.115, zCenter: -0.004, spineGroove: 0.7 }, // Hips / Iliac
-    { y: 0.98, rx: 0.154, zFront: 0.104, zBack: 0.092, zCenter: 0.004, spineGroove: 1.0 }, // Lower waist
-    { y: 1.07, rx: 0.148, zFront: 0.108, zBack: 0.088, zCenter: 0.006, spineGroove: 1.0 }, // Mid waist
-    { y: 1.18, rx: 0.168, zFront: 0.122, zBack: 0.105, zCenter: 0.002, chestNotch: 0.7, spineGroove: 0.9 }, // Lower ribcage
-    { y: 1.31, rx: 0.188, zFront: 0.132, zBack: 0.116, zCenter: -0.002, chestNotch: 1.0, spineGroove: 0.8 }, // Pectoral chest
-    { y: 1.40, rx: 0.214, zFront: 0.118, zBack: 0.112, zCenter: -0.004, chestNotch: 0.5 }, // Shoulders / Deltoid root
-    { y: 1.45, rx: 0.142, zFront: 0.084, zBack: 0.09, zCenter: -0.006 }, // Trapezius slope
-    { y: 1.485, rx: 0.066, zFront: 0.064, zBack: 0.068, zCenter: -0.004 }, // Neck base
-    { y: 1.545, rx: 0.056, zFront: 0.056, zBack: 0.058, zCenter: 0.002 }, // Mid neck
-    { y: 1.575, rx: 0.064, zFront: 0.078, zBack: 0.066, zCenter: 0.012 }, // Jaw / Chin transition
-    { y: 1.625, rx: 0.078, zFront: 0.096, zBack: 0.082, zCenter: 0.01 }, // Cheekbones / Jaw
-    { y: 1.685, rx: 0.084, zFront: 0.098, zBack: 0.095, zCenter: 0.005 }, // Brow / Orbit level
-    { y: 1.755, rx: 0.076, zFront: 0.086, zBack: 0.092, zCenter: -0.002 }, // Upper forehead
-    { y: 1.805, rx: 0.046, zFront: 0.054, zBack: 0.058, zCenter: -0.004 }, // Crown taper
-    { y: 1.825, rx: 0.001, zFront: 0.001, zBack: 0.001, zCenter: -0.004 }, // Top apex
+    { y: 0.78, rx: 0.064, zFront: 0.062, zBack: 0.062, zCenter: 0.0 },
+    { y: 0.825, rx: 0.146, zFront: 0.095, zBack: 0.102, zCenter: 0.0 },
+    { y: 0.895, rx: 0.175, zFront: 0.108, zBack: 0.118, zCenter: -0.004, spineGroove: 0.7 },
+    { y: 0.985, rx: 0.156, zFront: 0.106, zBack: 0.094, zCenter: 0.004, spineGroove: 1.0 },
+    { y: 1.075, rx: 0.152, zFront: 0.11, zBack: 0.09, zCenter: 0.006, spineGroove: 1.0 },
+    { y: 1.185, rx: 0.172, zFront: 0.124, zBack: 0.106, zCenter: 0.002, chestNotch: 0.75, spineGroove: 0.9 },
+    { y: 1.315, rx: 0.192, zFront: 0.135, zBack: 0.118, zCenter: -0.002, chestNotch: 1.05, spineGroove: 0.8 },
+    { y: 1.405, rx: 0.218, zFront: 0.12, zBack: 0.114, zCenter: -0.004, chestNotch: 0.55 },
+    { y: 1.455, rx: 0.146, zFront: 0.086, zBack: 0.092, zCenter: -0.006 },
+    { y: 1.49, rx: 0.068, zFront: 0.065, zBack: 0.069, zCenter: -0.004 },
+    { y: 1.548, rx: 0.058, zFront: 0.058, zBack: 0.059, zCenter: 0.002 },
+    { y: 1.578, rx: 0.065, zFront: 0.08, zBack: 0.068, zCenter: 0.012 },
+    { y: 1.628, rx: 0.079, zFront: 0.098, zBack: 0.084, zCenter: 0.01 },
+    { y: 1.688, rx: 0.086, zFront: 0.1, zBack: 0.096, zCenter: 0.005 },
+    { y: 1.758, rx: 0.078, zFront: 0.088, zBack: 0.094, zCenter: -0.002 },
+    { y: 1.808, rx: 0.048, zFront: 0.056, zBack: 0.059, zCenter: -0.004 },
+    { y: 1.828, rx: 0.001, zFront: 0.001, zBack: 0.001, zCenter: -0.004 },
   ];
-  addShellGeometry(buildLoftedTorsoGeometry(torsoSlices, 48));
+  addShellGeometry(buildLoftedTorsoGeometry(torsoSlices, 52));
 
-  // Subtle anatomical facial nose bridge & ear silhouettes on the shell
-  const noseGeo = track(new THREE.ConeGeometry(0.016, 0.044, 12));
+  // Subtle sculpted nose bridge & ears so face contour reads clearly as a glowing human
+  const noseGeo = track(new THREE.ConeGeometry(0.015, 0.042, 12));
   noseGeo.rotateX(Math.PI * 0.42);
   const noseMesh = new THREE.Mesh(noseGeo, shellMat);
-  noseMesh.position.set(0, 1.652, 0.102);
-  noseMesh.renderOrder = 6;
+  noseMesh.position.set(0, 1.654, 0.104);
+  noseMesh.renderOrder = 8;
   bodyShellGroup.add(noseMesh);
 
-  // 2. Continuous Sculpted Arms + Hands & Legs + Feet (Left & Right)
   [-1, 1].forEach((side) => {
-    // Continuous Arm: Shoulder -> Deltoid -> Biceps -> Elbow -> Forearm -> Wrist -> Hand
+    const earGeo = track(new THREE.SphereGeometry(0.018, 12, 10));
+    earGeo.scale(0.36, 1.15, 0.72);
+    const earMesh = new THREE.Mesh(earGeo, shellMat);
+    earMesh.position.set(side * 0.086, 1.672, -0.004);
+    earMesh.renderOrder = 8;
+    bodyShellGroup.add(earMesh);
+
+    // Continuous Arm -> Hand
     const armGeo = buildLoftedLimbGeometry(
       [
-        { pos: [side * 0.175, 1.395, -0.004], rx: 0.058, rz: 0.058 },
-        { pos: [side * 0.218, 1.375, -0.002], rx: 0.058, rz: 0.062 },
-        { pos: [side * 0.242, 1.24, -0.006], rx: 0.048, rz: 0.052 },
-        { pos: [side * 0.258, 1.095, -0.014], rx: 0.04, rz: 0.042 },
-        { pos: [side * 0.278, 0.94, 0.012], rx: 0.039, rz: 0.041 },
-        { pos: [side * 0.295, 0.815, 0.036], rx: 0.026, rz: 0.029 },
-        { pos: [side * 0.305, 0.745, 0.048], rx: 0.018, rz: 0.036 },
-        { pos: [side * 0.312, 0.675, 0.055], rx: 0.011, rz: 0.024 },
+        { pos: [side * 0.175, 1.398, -0.004], rx: 0.06, rz: 0.06 },
+        { pos: [side * 0.22, 1.376, -0.002], rx: 0.06, rz: 0.064 },
+        { pos: [side * 0.244, 1.24, -0.006], rx: 0.05, rz: 0.054 },
+        { pos: [side * 0.26, 1.095, -0.014], rx: 0.042, rz: 0.044 },
+        { pos: [side * 0.28, 0.94, 0.012], rx: 0.041, rz: 0.043 },
+        { pos: [side * 0.296, 0.815, 0.036], rx: 0.027, rz: 0.03 },
+        { pos: [side * 0.306, 0.745, 0.048], rx: 0.019, rz: 0.037 },
+        { pos: [side * 0.312, 0.675, 0.055], rx: 0.012, rz: 0.025 },
       ],
-      22,
+      24,
       true
     );
     addShellGeometry(armGeo);
 
-    // Subtle thumb contour
     const thumbGeo = buildLoftedLimbGeometry(
       [
-        { pos: [side * 0.295, 0.785, 0.05], rx: 0.011, rz: 0.012 },
-        { pos: [side * 0.282, 0.735, 0.068], rx: 0.008, rz: 0.009 },
+        { pos: [side * 0.296, 0.785, 0.05], rx: 0.011, rz: 0.012 },
+        { pos: [side * 0.283, 0.735, 0.068], rx: 0.008, rz: 0.009 },
       ],
       10,
       true
     );
     addShellGeometry(thumbGeo);
 
-    // Continuous Leg: Hip -> Thigh -> Knee -> Calf -> Ankle -> Foot (resting flush at y = 0.0)
+    // Continuous Leg -> Foot (resting flush on glowing circular platform y = 0.0)
     const legGeo = buildLoftedLimbGeometry(
       [
-        { pos: [side * 0.102, 0.87, -0.002], rx: 0.088, rz: 0.092 },
-        { pos: [side * 0.104, 0.68, 0.008], rx: 0.078, rz: 0.082 },
-        { pos: [side * 0.096, 0.495, 0.012], rx: 0.054, rz: 0.056 },
-        { pos: [side * 0.094, 0.35, -0.012], rx: 0.056, rz: 0.062 },
-        { pos: [side * 0.091, 0.185, -0.014], rx: 0.04, rz: 0.042 },
-        { pos: [side * 0.091, 0.075, -0.01], rx: 0.035, rz: 0.04 },
-        { pos: [side * 0.092, 0.03, 0.035], rx: 0.042, rz: 0.044 },
-        { pos: [side * 0.094, 0.022, 0.11], rx: 0.044, rz: 0.026 },
-        { pos: [side * 0.095, 0.018, 0.155], rx: 0.034, rz: 0.015 },
+        { pos: [side * 0.102, 0.875, -0.002], rx: 0.09, rz: 0.094 },
+        { pos: [side * 0.104, 0.68, 0.008], rx: 0.08, rz: 0.084 },
+        { pos: [side * 0.096, 0.495, 0.012], rx: 0.056, rz: 0.058 },
+        { pos: [side * 0.094, 0.35, -0.012], rx: 0.058, rz: 0.064 },
+        { pos: [side * 0.091, 0.185, -0.014], rx: 0.042, rz: 0.044 },
+        { pos: [side * 0.091, 0.075, -0.01], rx: 0.037, rz: 0.042 },
+        { pos: [side * 0.092, 0.03, 0.035], rx: 0.043, rz: 0.045 },
+        { pos: [side * 0.094, 0.022, 0.11], rx: 0.045, rz: 0.027 },
+        { pos: [side * 0.095, 0.018, 0.155], rx: 0.035, rz: 0.016 },
       ],
       24,
       true
@@ -522,7 +544,7 @@ export function buildHumanDigitalTwinAnatomy(
     addShellGeometry(legGeo);
   });
 
-  // 3. Six Modular Anatomical System Groups
+  // 2. Modular System & Layer Groups
   const systemGroups: Record<BodySystemId, THREE.Group> = {
     cardiovascular: new THREE.Group(),
     respiratory: new THREE.Group(),
@@ -550,6 +572,15 @@ export function buildHumanDigitalTwinAnatomy(
   const allOrgans: OrganMetadata[] = [];
   const raycastTargets: THREE.Object3D[] = [];
 
+  const layerTargets: BuiltTwinAnatomy['layerTargets'] = {
+    skin: [bodyShellGroup],
+    organs: [],
+    muscles: [systemGroups.muscular],
+    vessels: [],
+    nervous: [],
+    skeletal: [systemGroups.skeletal],
+  };
+
   (Object.keys(systemGroups) as BodySystemId[]).forEach((id) => twinRoot.add(systemGroups[id]));
 
   const registerOrgan = (meta: OrganMetadata) => {
@@ -563,6 +594,7 @@ export function buildHumanDigitalTwinAnatomy(
     sys: BodySystemId,
     opts: {
       color?: number;
+      emissive?: number;
       roughness: number;
       metalness: number;
       opacity?: number;
@@ -572,6 +604,7 @@ export function buildHumanDigitalTwinAnatomy(
     }
   ) => {
     const baseHex = opts.color ?? ANATOMICAL_SYSTEM_COLORS[sys];
+    const emissiveHex = opts.emissive ?? baseHex;
     const mat = track(
       new THREE.MeshStandardMaterial({
         color: baseHex,
@@ -579,14 +612,15 @@ export function buildHumanDigitalTwinAnatomy(
         metalness: opts.metalness,
         map: opts.map ?? null,
         transparent: true,
-        opacity: opts.opacity ?? 0.94,
+        opacity: opts.opacity ?? 0.96,
         depthWrite: opts.depthWrite ?? true,
-        emissive: new THREE.Color(baseHex),
-        emissiveIntensity: opts.emissiveIntensity ?? 0.22,
+        emissive: new THREE.Color(emissiveHex),
+        emissiveIntensity: opts.emissiveIntensity ?? 0.38,
       })
     );
     mat.userData.baseColorHex = baseHex;
-    mat.userData.baseOpacity = opts.opacity ?? 0.94;
+    mat.userData.baseEmissiveHex = emissiveHex;
+    mat.userData.baseOpacity = opts.opacity ?? 0.96;
     systemMaterials[sys].push(mat);
     return mat;
   };
@@ -618,19 +652,25 @@ export function buildHumanDigitalTwinAnatomy(
   };
 
   // =========================================================================
-  // SYSTEM 1: SKELETAL (Skull, Mandible, S-Curve Spine, 10 Rib Pairs, Pelvis, Limb Bones)
+  // SYSTEM 1: SKELETAL (Subtle translucent scaffold by default; clear when focused or layer enabled)
   // =========================================================================
   const boneMat = makeMat('skeletal', {
-    color: 0xe2e8f0,
-    roughness: 0.56,
-    metalness: 0.08,
-    opacity: 0.92,
+    color: 0xbae6fd,
+    emissive: 0x38bdf8,
+    roughness: 0.45,
+    metalness: 0.1,
+    opacity: 0.22,
+    depthWrite: false,
+    emissiveIntensity: 0.14,
   });
   const discMat = makeMat('skeletal', {
-    color: 0x94a3b8,
+    color: 0x7dd3fc,
+    emissive: 0x0ea5e9,
     roughness: 0.35,
     metalness: 0.12,
-    opacity: 0.85,
+    opacity: 0.2,
+    depthWrite: false,
+    emissiveIntensity: 0.12,
   });
 
   const skullOrgan: OrganMetadata = {
@@ -640,53 +680,50 @@ export function buildHumanDigitalTwinAnatomy(
     shortDesc: 'Protective cranial vault housing the brain, orbits, and jaw structure.',
     anchorPos: [0, 1.69, 0.09],
   };
-  const craniumGeo = new THREE.SphereGeometry(0.074, 28, 22);
+  const craniumGeo = new THREE.SphereGeometry(0.072, 26, 20);
   craniumGeo.scale(0.88, 1.04, 1.02);
   attachOrganPart('skeletal', skullOrgan, craniumGeo, boneMat, [0, 1.695, 0.002]);
-  // Cheekbone / maxilla block
   attachOrganPart(
     'skeletal',
     skullOrgan,
-    new THREE.CylinderGeometry(0.044, 0.036, 0.052, 16),
+    new THREE.CylinderGeometry(0.043, 0.035, 0.05, 16),
     boneMat,
     [0, 1.622, 0.026]
   );
-  // Jaw / Mandible U-arch
   attachOrganPart(
     'skeletal',
     skullOrgan,
     buildVariableTubeGeometry(
       [
-        [-0.048, 1.62, 0.005],
-        [-0.042, 1.585, 0.032],
-        [0, 1.572, 0.056],
-        [0.042, 1.585, 0.032],
-        [0.048, 1.62, 0.005],
+        [-0.047, 1.62, 0.005],
+        [-0.041, 1.585, 0.032],
+        [0, 1.572, 0.055],
+        [0.041, 1.585, 0.032],
+        [0.047, 1.62, 0.005],
       ],
-      [0.011, 0.013, 0.015, 0.013, 0.011],
-      22,
+      [0.01, 0.012, 0.014, 0.012, 0.01],
+      20,
       10
     ),
     boneMat
   );
 
-  // S-Curve Articulated Vertebral Column (22 vertebrae + discs)
   const spineOrgan: OrganMetadata = {
     organId: 'spine',
     systemId: 'skeletal',
     name: 'Vertebral Column & Sacrum',
-    shortDesc: '24-segment S-curved axial spine protecting the spinal cord and bearing upright load.',
+    shortDesc: 'S-curved axial spine supporting posture and protecting the spinal cord.',
     anchorPos: [0, 1.15, -0.05],
   };
   for (let i = 0; i < 20; i++) {
     const t = i / 19;
     const y = 0.91 + t * 0.65;
     const zCurve = Math.sin(t * Math.PI * 1.85) * 0.016 - 0.028;
-    const rad = THREE.MathUtils.lerp(0.024, 0.014, t);
+    const rad = THREE.MathUtils.lerp(0.023, 0.013, t);
     attachOrganPart(
       'skeletal',
       spineOrgan,
-      new THREE.CylinderGeometry(rad, rad * 1.04, 0.024, 14),
+      new THREE.CylinderGeometry(rad, rad * 1.04, 0.023, 12),
       boneMat,
       [0, y, zCurve]
     );
@@ -694,31 +731,20 @@ export function buildHumanDigitalTwinAnatomy(
       attachOrganPart(
         'skeletal',
         spineOrgan,
-        new THREE.CylinderGeometry(rad * 0.96, rad * 0.96, 0.008, 12),
+        new THREE.CylinderGeometry(rad * 0.95, rad * 0.95, 0.007, 10),
         discMat,
         [0, y + 0.016, zCurve]
       );
     }
-    // Posterior spinous process
-    attachOrganPart(
-      'skeletal',
-      spineOrgan,
-      new THREE.BoxGeometry(0.008, 0.012, 0.022),
-      boneMat,
-      [0, y - 0.003, zCurve - rad - 0.007],
-      [0.32, 0, 0]
-    );
   }
 
-  // Thoracic Ribcage & Sternum (thin anatomical arches so lungs & heart shine inside)
   const ribcageOrgan: OrganMetadata = {
     organId: 'ribcage',
     systemId: 'skeletal',
     name: 'Thoracic Ribcage & Sternum',
-    shortDesc: 'Curved costal arches and sternum shielding the heart, lungs, and upper liver.',
+    shortDesc: 'Rib arches shielding the glowing heart, lungs, and upper digestive organs.',
     anchorPos: [-0.12, 1.29, 0.06],
   };
-  // Sternum (manubrium + body)
   attachOrganPart(
     'skeletal',
     ribcageOrgan,
@@ -728,8 +754,8 @@ export function buildHumanDigitalTwinAnatomy(
         [0, 1.33, 0.088],
         [0, 1.23, 0.086],
       ],
-      [0.018, 0.013, 0.01],
-      16,
+      [0.015, 0.011, 0.008],
+      14,
       10
     ),
     boneMat
@@ -751,15 +777,14 @@ export function buildHumanDigitalTwinAnatomy(
             [side * w, yBack - 0.02, 0.035],
             [side * (r < 2 ? w * 0.65 : 0.016), yFront, r < 2 ? 0.065 : dFront],
           ],
-          [0.0055, 0.006, 0.006, 0.005],
-          20,
+          [0.0045, 0.005, 0.005, 0.0042],
+          18,
           8
         ),
         boneMat
       );
     });
   }
-  // Clavicles (collarbones) & Scapulae
   [-1, 1].forEach((side) => {
     attachOrganPart(
       'skeletal',
@@ -770,23 +795,21 @@ export function buildHumanDigitalTwinAnatomy(
           [side * 0.095, 1.425, 0.05],
           [side * 0.175, 1.41, -0.002],
         ],
-        [0.009, 0.008, 0.008],
-        16,
-        10
+        [0.008, 0.007, 0.007],
+        14,
+        8
       ),
       boneMat
     );
   });
 
-  // Pelvis & Limb Bones (Femur, Patella, Tibia/Fibula, Humerus, Radius/Ulna)
   const pelvisLimbsOrgan: OrganMetadata = {
     organId: 'pelvis-limbs',
     systemId: 'skeletal',
     name: 'Pelvis & Limb Skeleton',
-    shortDesc: 'Pelvic girdle, femurs, tibias, humeri, and paired forearm/shin bones for locomotion.',
+    shortDesc: 'Pelvic girdle, femurs, tibias, and upper limb bones supporting locomotion.',
     anchorPos: [0.1, 0.68, 0.03],
   };
-  // Pelvic iliac wings + pubic bridge
   [-1, 1].forEach((side) => {
     attachOrganPart(
       'skeletal',
@@ -798,13 +821,12 @@ export function buildHumanDigitalTwinAnatomy(
           [side * 0.118, 0.875, 0.032],
           [side * 0.025, 0.845, 0.055],
         ],
-        [0.018, 0.024, 0.022, 0.014],
-        20,
+        [0.016, 0.021, 0.019, 0.012],
+        18,
         10
       ),
       boneMat
     );
-    // Humerus
     attachOrganPart(
       'skeletal',
       pelvisLimbsOrgan,
@@ -814,75 +836,7 @@ export function buildHumanDigitalTwinAnatomy(
           [side * 0.222, 1.35, -0.002],
           [side * 0.258, 1.1, -0.014],
         ],
-        [0.018, 0.013, 0.015],
-        18,
-        10
-      ),
-      boneMat
-    );
-    // Paired Radius & Ulna
-    attachOrganPart(
-      'skeletal',
-      pelvisLimbsOrgan,
-      buildVariableTubeGeometry(
-        [
-          [side * 0.254, 1.09, -0.012],
-          [side * 0.29, 0.82, 0.034],
-        ],
-        [0.01, 0.009],
-        14,
-        8
-      ),
-      boneMat
-    );
-    attachOrganPart(
-      'skeletal',
-      pelvisLimbsOrgan,
-      buildVariableTubeGeometry(
-        [
-          [side * 0.264, 1.09, -0.016],
-          [side * 0.3, 0.82, 0.038],
-        ],
-        [0.009, 0.008],
-        14,
-        8
-      ),
-      boneMat
-    );
-    // Femur (with anatomical femoral neck into hip)
-    attachOrganPart(
-      'skeletal',
-      pelvisLimbsOrgan,
-      buildVariableTubeGeometry(
-        [
-          [side * 0.088, 0.875, 0.005],
-          [side * 0.114, 0.84, 0.008],
-          [side * 0.096, 0.505, 0.012],
-        ],
-        [0.021, 0.018, 0.021],
-        20,
-        10
-      ),
-      boneMat
-    );
-    // Patella (kneecap)
-    attachOrganPart(
-      'skeletal',
-      pelvisLimbsOrgan,
-      new THREE.SphereGeometry(0.018, 12, 10),
-      boneMat,
-      [side * 0.096, 0.5, 0.034]
-    );
-    // Tibia & Fibula
-    attachOrganPart(
-      'skeletal',
-      pelvisLimbsOrgan,
-      buildVariableTubeGeometry(
-        [
-          [side * 0.095, 0.485, 0.01],
-          [side * 0.091, 0.08, -0.008],
-        ],
-        [0.018, 0.015],
+        [0.016, 0.012, 0.014],
         16,
         10
       ),
@@ -893,76 +847,106 @@ export function buildHumanDigitalTwinAnatomy(
       pelvisLimbsOrgan,
       buildVariableTubeGeometry(
         [
-          [side * 0.108, 0.47, 0.0],
-          [side * 0.104, 0.085, -0.012],
+          [side * 0.256, 1.09, -0.012],
+          [side * 0.292, 0.82, 0.034],
         ],
-        [0.007, 0.006],
+        [0.01, 0.008],
         14,
         8
       ),
       boneMat
     );
-    // Foot tarsals / metatarsals arch
     attachOrganPart(
       'skeletal',
       pelvisLimbsOrgan,
       buildVariableTubeGeometry(
         [
-          [side * 0.092, 0.055, -0.022],
-          [side * 0.093, 0.025, 0.04],
-          [side * 0.095, 0.016, 0.135],
+          [side * 0.088, 0.875, 0.005],
+          [side * 0.114, 0.84, 0.008],
+          [side * 0.096, 0.505, 0.012],
         ],
-        [0.016, 0.018, 0.012],
-        14,
-        8
+        [0.019, 0.016, 0.019],
+        18,
+        10
+      ),
+      boneMat
+    );
+    attachOrganPart(
+      'skeletal',
+      pelvisLimbsOrgan,
+      buildVariableTubeGeometry(
+        [
+          [side * 0.095, 0.485, 0.01],
+          [side * 0.091, 0.08, -0.008],
+        ],
+        [0.016, 0.014],
+        16,
+        10
       ),
       boneMat
     );
   });
 
   // =========================================================================
-  // SYSTEM 2: CARDIOVASCULAR (Heart Chambers, Aortic Arch, Arterial & Venous Networks)
+  // SYSTEM 2: CARDIOVASCULAR (Bright Red Glowing Heart + Red/Blue Vascular Network)
   // =========================================================================
   const heartMat = makeMat('cardiovascular', {
-    color: 0xe11d48,
-    roughness: 0.28,
-    metalness: 0.14,
-    emissiveIntensity: 0.34,
+    color: 0xff1e42,
+    emissive: 0xff1744,
+    roughness: 0.24,
+    metalness: 0.12,
+    opacity: 0.98,
+    emissiveIntensity: 0.82,
   });
   const arteryMat = makeMat('cardiovascular', {
     color: 0xef4444,
-    roughness: 0.32,
-    metalness: 0.16,
-    emissiveIntensity: 0.25,
+    emissive: 0xdc2626,
+    roughness: 0.3,
+    metalness: 0.15,
+    opacity: 0.88,
+    emissiveIntensity: 0.42,
   });
   const veinMat = makeMat('cardiovascular', {
     color: 0x3b82f6,
-    roughness: 0.34,
-    metalness: 0.15,
-    emissiveIntensity: 0.2,
+    emissive: 0x2563eb,
+    roughness: 0.32,
+    metalness: 0.14,
+    opacity: 0.84,
+    emissiveIntensity: 0.34,
   });
 
   const heartGroup = new THREE.Group();
-  heartGroup.position.set(0.022, 1.255, 0.032);
+  heartGroup.position.set(0.022, 1.255, 0.034);
   systemGroups.cardiovascular.add(heartGroup);
+  layerTargets.organs.push(heartGroup);
+
+  const vesselsGroup = new THREE.Group();
+  systemGroups.cardiovascular.add(vesselsGroup);
+  layerTargets.vessels.push(vesselsGroup);
 
   const heartOrgan: OrganMetadata = {
     organId: 'heart',
     systemId: 'cardiovascular',
-    name: 'Heart (Ventricles, Atria & Coronary Tree)',
-    shortDesc: 'Four-chamber muscular pump circulating oxygenated blood via the aorta and arteries.',
+    name: 'Heart (Bright Red Cardiac Pump)',
+    shortDesc: 'Four-chamber muscular pump circulating blood rhythmically across the body.',
     anchorPos: [0.035, 1.25, 0.075],
   };
 
-  // Sculpted asymmetric tilted ventricular cone-ovoid
-  const ventGeo = new THREE.SphereGeometry(0.044, 28, 24);
-  ventGeo.scale(0.84, 1.28, 0.82);
-  attachOrganPart('cardiovascular', heartOrgan, ventGeo, heartMat, [0.008, -0.008, 0.004], [0.15, 0, 0.38], heartGroup);
-  // Right & Left Atria
+  const ventGeo = new THREE.SphereGeometry(0.046, 28, 24);
+  ventGeo.scale(0.86, 1.28, 0.84);
   attachOrganPart(
     'cardiovascular',
     heartOrgan,
-    new THREE.SphereGeometry(0.025, 18, 16),
+    ventGeo,
+    heartMat,
+    [0.008, -0.008, 0.005],
+    [0.15, 0, 0.38],
+    heartGroup
+  );
+  attachOrganPart(
+    'cardiovascular',
+    heartOrgan,
+    new THREE.SphereGeometry(0.026, 18, 16),
     heartMat,
     [-0.02, 0.026, 0.0],
     undefined,
@@ -971,13 +955,12 @@ export function buildHumanDigitalTwinAnatomy(
   attachOrganPart(
     'cardiovascular',
     heartOrgan,
-    new THREE.SphereGeometry(0.022, 18, 16),
+    new THREE.SphereGeometry(0.023, 18, 16),
     heartMat,
     [0.018, 0.028, -0.006],
     undefined,
     heartGroup
   );
-  // Pulmonary trunk curving from heart
   attachOrganPart(
     'cardiovascular',
     heartOrgan,
@@ -997,12 +980,11 @@ export function buildHumanDigitalTwinAnatomy(
     heartGroup
   );
 
-  // Vascular Network Organ (Aorta, Vena Cava, Carotid, Brachial & Femoral vessels)
   const vesselsOrgan: OrganMetadata = {
     organId: 'blood-vessels',
     systemId: 'cardiovascular',
     name: 'Arterial & Venous Vascular Tree',
-    shortDesc: 'Aortic arch, carotids, vena cava, and peripheral vessels delivering nutrients body-wide.',
+    shortDesc: 'Aorta, vena cava, carotids, and peripheral vessels transporting oxygen and nutrients.',
     anchorPos: [-0.03, 1.38, 0.03],
   };
 
@@ -1016,15 +998,17 @@ export function buildHumanDigitalTwinAnatomy(
     attachOrganPart(
       'cardiovascular',
       vesselsOrgan,
-      buildVariableTubeGeometry(pts, radii, 32, 10),
-      mat
+      buildVariableTubeGeometry(pts, radii, 30, 10),
+      mat,
+      [0, 0, 0],
+      undefined,
+      vesselsGroup
     );
     if (trackFlow) {
       cardioCurves.push(new THREE.CatmullRomCurve3(pts.map((p) => new THREE.Vector3(...p))));
     }
   };
 
-  // Aortic Arch -> Descending Thoracic & Abdominal Aorta
   addVessel(
     [
       [0.018, 1.29, 0.034],
@@ -1038,7 +1022,6 @@ export function buildHumanDigitalTwinAnatomy(
     arteryMat,
     true
   );
-  // Superior & Inferior Vena Cava (Venous return)
   addVessel(
     [
       [-0.022, 1.41, 0.014],
@@ -1051,7 +1034,6 @@ export function buildHumanDigitalTwinAnatomy(
   );
 
   [-1, 1].forEach((side) => {
-    // Carotid arteries up to cranium
     addVessel(
       [
         [side * 0.01, 1.365, 0.012],
@@ -1062,7 +1044,6 @@ export function buildHumanDigitalTwinAnatomy(
       arteryMat,
       true
     );
-    // Subclavian & Brachial arteries down arms
     addVessel(
       [
         [side * 0.018, 1.365, 0.008],
@@ -1075,7 +1056,6 @@ export function buildHumanDigitalTwinAnatomy(
       arteryMat,
       true
     );
-    // Iliac -> Femoral -> Tibial arteries & veins
     addVessel(
       [
         [0, 0.93, 0.004],
@@ -1101,39 +1081,88 @@ export function buildHumanDigitalTwinAnatomy(
   });
 
   // =========================================================================
-  // SYSTEM 3: RESPIRATORY (Larynx, Ringed Trachea, Bronchial Tree, Lobed Lungs, Diaphragm)
+  // SYSTEM 3: RESPIRATORY (Blue-and-Pink Glowing Lungs + Electric Blue Airways)
   // =========================================================================
+  layerTargets.organs.push(systemGroups.respiratory);
+
   const airwayMat = makeMat('respiratory', {
-    color: 0x7dd3fc,
-    roughness: 0.32,
-    metalness: 0.1,
-    opacity: 0.95,
-    emissiveIntensity: 0.26,
-  });
-  const lungMat = makeMat('respiratory', {
-    color: 0x0ea5e9,
-    roughness: 0.38,
-    metalness: 0.06,
-    opacity: 0.62,
-    depthWrite: false,
-    emissiveIntensity: 0.22,
+    color: 0x38bdf8,
+    emissive: 0x0ea5e9,
+    roughness: 0.26,
+    metalness: 0.12,
+    opacity: 0.96,
+    emissiveIntensity: 0.56,
   });
   const diaphragmMat = makeMat('respiratory', {
-    color: 0x38bdf8,
-    roughness: 0.45,
-    metalness: 0.08,
-    opacity: 0.72,
-    emissiveIntensity: 0.16,
+    color: 0x60a5fa,
+    emissive: 0x3b82f6,
+    roughness: 0.4,
+    metalness: 0.1,
+    opacity: 0.55,
+    depthWrite: false,
+    emissiveIntensity: 0.28,
   });
+
+  // Dual-tone Blue + Pink Glowing Lung ShaderMaterial (luminous rose-pink vascular core + bright electric-blue rim)
+  const lungShaderMat = track(
+    new THREE.ShaderMaterial({
+      uniforms: {
+        uPinkColor: { value: new THREE.Color(0xf472b6) },
+        uBlueColor: { value: new THREE.Color(0x38bdf8) },
+        uOpacity: { value: 0.72 },
+        uEmissiveBoost: { value: 1.0 },
+      },
+      vertexShader: `
+        varying vec3 vNormal;
+        varying vec3 vViewPos;
+        varying vec3 vPos;
+        void main() {
+          vNormal = normalize(normalMatrix * normal);
+          vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
+          vViewPos = -mvPos.xyz;
+          vPos = position;
+          gl_Position = projectionMatrix * mvPos;
+        }
+      `,
+      fragmentShader: `
+        uniform vec3 uPinkColor;
+        uniform vec3 uBlueColor;
+        uniform float uOpacity;
+        uniform float uEmissiveBoost;
+        varying vec3 vNormal;
+        varying vec3 vViewPos;
+        varying vec3 vPos;
+
+        void main() {
+          vec3 N = normalize(vNormal);
+          vec3 V = normalize(vViewPos);
+          float ndotv = clamp(abs(dot(N, V)), 0.0, 1.0);
+          float fresnel = pow(1.0 - ndotv, 1.55);
+
+          // Blend warm pink pulmonary tissue in center with luminous electric-blue outer shell & lobes
+          float heightGrad = smoothstep(1.16, 1.40, vPos.y);
+          vec3 corePink = mix(uPinkColor * 1.08, vec3(0.98, 0.45, 0.65), 0.35);
+          vec3 rimBlue = mix(uBlueColor, vec3(0.49, 0.9, 1.0), fresnel);
+          vec3 col = mix(corePink, rimBlue, clamp(fresnel * 0.9 + heightGrad * 0.25, 0.0, 1.0));
+          col *= (0.85 + 0.35 * uEmissiveBoost);
+
+          float alpha = clamp(uOpacity * (0.62 + fresnel * 0.65), 0.1, 0.95);
+          gl_FragColor = vec4(col, alpha);
+        }
+      `,
+      transparent: true,
+      depthWrite: false,
+      side: THREE.FrontSide,
+    })
+  );
 
   const tracheaOrgan: OrganMetadata = {
     organId: 'trachea-bronchi',
     systemId: 'respiratory',
-    name: 'Larynx, Trachea & Bronchial Tree',
-    shortDesc: 'Cartilage-ringed airway branching through primary and secondary bronchi into the lungs.',
+    name: 'Trachea & Bronchial Airway Tree',
+    shortDesc: 'Electric-blue ringed trachea branching oxygen pathways through both lungs.',
     anchorPos: [0, 1.44, 0.03],
   };
-  // Trachea with cartilage C-ring ripple
   attachOrganPart(
     'respiratory',
     tracheaOrgan,
@@ -1150,7 +1179,6 @@ export function buildHumanDigitalTwinAnatomy(
     ),
     airwayMat
   );
-  // Bronchial branches inside lungs
   [-1, 1].forEach((side) => {
     attachOrganPart(
       'respiratory',
@@ -1187,38 +1215,36 @@ export function buildHumanDigitalTwinAnatomy(
   const lungsOrgan: OrganMetadata = {
     organId: 'lungs',
     systemId: 'respiratory',
-    name: 'Left & Right Lobed Lungs',
-    shortDesc: 'Asymmetrical elastic lung lobes driving oxygen uptake and carbon dioxide exchange.',
+    name: 'Lungs (Blue & Pink Pulmonary Lobes)',
+    shortDesc: 'Elastic blue-and-pink lung lobes exchanging oxygen and carbon dioxide with each breath.',
     anchorPos: [-0.085, 1.27, 0.04],
   };
   const lungsGroup = new THREE.Group();
   systemGroups.respiratory.add(lungsGroup);
 
-  // Right lung (anatomical right = -X, slightly wider) + Left lung (+X, with cardiac notch)
   const buildLungGeo = (side: -1 | 1) => {
     const slices: TorsoSlice[] = [
-      { y: 1.165, rx: side === -1 ? 0.062 : 0.056, zFront: 0.068, zBack: 0.074, zCenter: 0.002 },
-      { y: 1.21, rx: side === -1 ? 0.064 : 0.056, zFront: 0.066, zBack: 0.072, zCenter: 0.003 },
-      { y: 1.27, rx: side === -1 ? 0.058 : 0.048, zFront: 0.058, zBack: 0.066, zCenter: 0.004 },
-      { y: 1.335, rx: 0.046, zFront: 0.048, zBack: 0.054, zCenter: 0.004 },
-      { y: 1.385, rx: 0.026, zFront: 0.028, zBack: 0.032, zCenter: 0.004 },
+      { y: 1.165, rx: side === -1 ? 0.064 : 0.058, zFront: 0.068, zBack: 0.074, zCenter: 0.002 },
+      { y: 1.21, rx: side === -1 ? 0.066 : 0.058, zFront: 0.066, zBack: 0.072, zCenter: 0.003 },
+      { y: 1.27, rx: side === -1 ? 0.06 : 0.05, zFront: 0.058, zBack: 0.066, zCenter: 0.004 },
+      { y: 1.335, rx: 0.047, zFront: 0.048, zBack: 0.054, zCenter: 0.004 },
+      { y: 1.385, rx: 0.027, zFront: 0.028, zBack: 0.032, zCenter: 0.004 },
       { y: 1.402, rx: 0.002, zFront: 0.002, zBack: 0.002, zCenter: 0.004 },
     ];
     const g = buildLoftedTorsoGeometry(slices, 26);
-    g.translate(side * 0.074, 0, 0.002);
+    g.translate(side * 0.075, 0, 0.002);
     return g;
   };
-  const rLung = attachOrganPart('respiratory', lungsOrgan, buildLungGeo(-1), lungMat, [0, 0, 0], undefined, lungsGroup);
-  const lLung = attachOrganPart('respiratory', lungsOrgan, buildLungGeo(1), lungMat, [0, 0, 0], undefined, lungsGroup);
-  rLung.renderOrder = 3;
-  lLung.renderOrder = 3;
+  const rLung = attachOrganPart('respiratory', lungsOrgan, buildLungGeo(-1), lungShaderMat, [0, 0, 0], undefined, lungsGroup);
+  const lLung = attachOrganPart('respiratory', lungsOrgan, buildLungGeo(1), lungShaderMat, [0, 0, 0], undefined, lungsGroup);
+  rLung.renderOrder = 4;
+  lLung.renderOrder = 4;
 
-  // Sculpted Diaphragm Dome beneath the lungs
   const diaphragmOrgan: OrganMetadata = {
     organId: 'diaphragm',
     systemId: 'respiratory',
     name: 'Respiratory Diaphragm',
-    shortDesc: 'Primary dome-shaped breathing muscle separating thoracic lungs from abdominal organs.',
+    shortDesc: 'Primary breathing dome separating the lungs from the abdominal digestive cavity.',
     anchorPos: [0, 1.155, 0.05],
   };
   const diaphragmGeo = new THREE.SphereGeometry(0.138, 28, 16, 0, Math.PI * 2, 0, Math.PI * 0.42);
@@ -1232,48 +1258,59 @@ export function buildHumanDigitalTwinAnatomy(
   );
 
   // =========================================================================
-  // SYSTEM 4: DIGESTIVE (Esophagus, Liver & Gallbladder, J-Stomach, Colon, Small Intestine)
+  // SYSTEM 4: DIGESTIVE (Orange Liver & Stomach + Golden/Orange Intestines)
   // =========================================================================
+  layerTargets.organs.push(systemGroups.digestive);
+
   const esophagusMat = makeMat('digestive', {
-    color: 0x2dd4bf,
-    roughness: 0.34,
-    metalness: 0.06,
+    color: 0xfb923c,
+    emissive: 0xea580c,
+    roughness: 0.3,
+    metalness: 0.08,
+    emissiveIntensity: 0.36,
   });
   const liverMat = makeMat('digestive', {
-    color: 0x0f766e,
-    roughness: 0.3,
+    color: 0xea580c,
+    emissive: 0xf97316,
+    roughness: 0.28,
     metalness: 0.1,
-    emissiveIntensity: 0.24,
+    opacity: 0.96,
+    emissiveIntensity: 0.52,
   });
   const stomachMat = makeMat('digestive', {
-    color: 0x14b8a6,
-    roughness: 0.28,
+    color: 0xf97316,
+    emissive: 0xfb923c,
+    roughness: 0.26,
     metalness: 0.08,
-    emissiveIntensity: 0.26,
+    opacity: 0.96,
+    emissiveIntensity: 0.56,
   });
   const colonMat = makeMat('digestive', {
-    color: 0x5eead4,
-    roughness: 0.38,
-    metalness: 0.05,
-    emissiveIntensity: 0.2,
+    color: 0xf59e0b,
+    emissive: 0xd97706,
+    roughness: 0.32,
+    metalness: 0.08,
+    opacity: 0.95,
+    emissiveIntensity: 0.46,
   });
   const smallIntMat = makeMat('digestive', {
-    color: 0x99f6e4,
-    roughness: 0.4,
-    metalness: 0.05,
-    emissiveIntensity: 0.18,
+    color: 0xfbbf24,
+    emissive: 0xf59e0b,
+    roughness: 0.32,
+    metalness: 0.06,
+    opacity: 0.96,
+    emissiveIntensity: 0.48,
   });
 
   const liverOrgan: OrganMetadata = {
     organId: 'liver',
     systemId: 'digestive',
     name: 'Liver & Gallbladder',
-    shortDesc: 'Metabolic powerhouse regulating nutrient processing, bile flow, and glycogen storage.',
+    shortDesc: 'Orange-highlighted metabolic organ supporting nutrient synthesis and energy storage.',
     anchorPos: [-0.06, 1.1, 0.06],
   };
-  // Asymmetric sculpted hepatic wedge on anatomical right (-X)
-  const liverGeo = new THREE.SphereGeometry(0.062, 24, 18);
-  liverGeo.scale(1.32, 0.72, 0.85);
+  const liverGeo = new THREE.SphereGeometry(0.063, 24, 18);
+  liverGeo.scale(1.34, 0.72, 0.85);
   attachOrganPart('digestive', liverOrgan, liverGeo, liverMat, [-0.048, 1.105, 0.024], [0.1, 0.12, 0.32]);
   attachOrganPart(
     'digestive',
@@ -1286,11 +1323,10 @@ export function buildHumanDigitalTwinAnatomy(
   const stomachOrgan: OrganMetadata = {
     organId: 'stomach',
     systemId: 'digestive',
-    name: 'Esophagus & J-Shaped Stomach',
-    shortDesc: 'Muscular digestive pouch mixing nutrients and initiating enzymatic protein breakdown.',
+    name: 'Esophagus & Stomach',
+    shortDesc: 'Orange-highlighted digestive pouch breaking down nutrients for absorption.',
     anchorPos: [0.05, 1.075, 0.06],
   };
-  // Esophagus
   attachOrganPart(
     'digestive',
     stomachOrgan,
@@ -1301,12 +1337,11 @@ export function buildHumanDigitalTwinAnatomy(
         [0.025, 1.135, 0.024],
       ],
       [0.008, 0.0075, 0.009],
-      24,
+      22,
       10
     ),
     esophagusMat
   );
-  // True J-shaped Stomach
   attachOrganPart(
     'digestive',
     stomachOrgan,
@@ -1318,7 +1353,7 @@ export function buildHumanDigitalTwinAnatomy(
         [0.032, 1.036, 0.036],
         [-0.006, 1.045, 0.028],
       ],
-      [0.012, 0.03, 0.032, 0.022, 0.012],
+      [0.012, 0.031, 0.033, 0.023, 0.012],
       28,
       16
     ),
@@ -1329,10 +1364,9 @@ export function buildHumanDigitalTwinAnatomy(
     organId: 'intestines',
     systemId: 'digestive',
     name: 'Small & Large Intestines',
-    shortDesc: 'Segmented colon framing the coiled small intestine for nutrient & water absorption.',
+    shortDesc: 'Golden/orange coiled intestinal tract driving hydration and nutrient absorption.',
     anchorPos: [0, 0.94, 0.065],
   };
-  // Segmented Large Intestine (Colon) with haustra ripples
   attachOrganPart(
     'digestive',
     intestinesOrgan,
@@ -1348,13 +1382,12 @@ export function buildHumanDigitalTwinAnatomy(
         [0.0, 0.835, 0.0],
       ],
       [0.018, 0.019, 0.018, 0.018, 0.018, 0.017, 0.015, 0.014],
-      48,
+      46,
       14,
       0.11
     ),
     colonMat
   );
-  // Convoluted Small Intestine coils inside the colon arch
   attachOrganPart(
     'digestive',
     intestinesOrgan,
@@ -1370,42 +1403,42 @@ export function buildHumanDigitalTwinAnatomy(
         [-0.055, 0.905, 0.028],
       ],
       [0.011, 0.012, 0.012, 0.012, 0.012, 0.012, 0.012, 0.011],
-      56,
+      52,
       12
     ),
     smallIntMat
   );
 
   // =========================================================================
-  // SYSTEM 5: MUSCULAR (Translucent Layered Major Muscle Groups)
+  // SYSTEM 5: MUSCULAR (Translucent Sculpted Electric-Blue/Amber Muscle Groups)
   // =========================================================================
   const muscleMat = makeMat('muscular', {
-    color: 0xf59e0b,
-    roughness: 0.44,
-    metalness: 0.06,
+    color: 0x1d4ed8,
+    emissive: 0x0284c7,
+    roughness: 0.42,
+    metalness: 0.08,
     map: muscleTex,
-    opacity: 0.44, // Translucent by default so internal organs stay vivid; boosts to 0.92 when focused!
+    opacity: 0.2,
     depthWrite: false,
-    emissiveIntensity: 0.16,
+    emissiveIntensity: 0.18,
   });
 
   const chestCoreMuscleOrgan: OrganMetadata = {
     organId: 'torso-muscles',
     systemId: 'muscular',
     name: 'Pectorals, Core & Trapezius',
-    shortDesc: 'Chest, abdominal, and upper-back muscle groups driving breathing support and trunk posture.',
+    shortDesc: 'Chest and core musculature supporting posture, breathing mechanics, and exertion.',
     anchorPos: [0.09, 1.32, 0.11],
   };
   const limbMuscleOrgan: OrganMetadata = {
     organId: 'limb-muscles',
     systemId: 'muscular',
     name: 'Deltoids, Arms, Quads & Calves',
-    shortDesc: 'Major skeletal locomotion muscles powering daily physical exertion and balance.',
+    shortDesc: 'Major skeletal muscles driving daily physical movement and metabolic readiness.',
     anchorPos: [0.12, 0.68, 0.07],
   };
 
   [-1, 1].forEach((side) => {
-    // Sternocleidomastoid (neck)
     attachOrganPart(
       'muscular',
       chestCoreMuscleOrgan,
@@ -1420,7 +1453,6 @@ export function buildHumanDigitalTwinAnatomy(
       ),
       muscleMat
     );
-    // Pectoralis Major
     const pecGeo = new THREE.SphereGeometry(0.07, 20, 16);
     pecGeo.scale(1.12, 0.72, 0.42);
     attachOrganPart(
@@ -1431,7 +1463,6 @@ export function buildHumanDigitalTwinAnatomy(
       [side * 0.076, 1.32, 0.088],
       [0.08, side * -0.22, 0]
     );
-    // Rectus Abdominis (3 paired abdominal segments)
     for (let row = 0; row < 3; row++) {
       const absGeo = new THREE.SphereGeometry(0.032, 14, 12);
       absGeo.scale(0.95, 0.78, 0.42);
@@ -1443,7 +1474,6 @@ export function buildHumanDigitalTwinAnatomy(
         [side * 0.032, 1.15 - row * 0.055, 0.098]
       );
     }
-    // Deltoid shoulder cap
     const deltGeo = new THREE.SphereGeometry(0.052, 18, 16);
     deltGeo.scale(0.92, 1.2, 0.96);
     attachOrganPart(
@@ -1454,7 +1484,6 @@ export function buildHumanDigitalTwinAnatomy(
       [side * 0.205, 1.375, -0.002],
       [0, 0, side * -0.24]
     );
-    // Biceps & Forearm Flexors
     attachOrganPart(
       'muscular',
       limbMuscleOrgan,
@@ -1485,7 +1514,6 @@ export function buildHumanDigitalTwinAnatomy(
       ),
       muscleMat
     );
-    // Quadriceps (front thigh) & Gastrocnemius (calf)
     attachOrganPart(
       'muscular',
       limbMuscleOrgan,
@@ -1519,43 +1547,55 @@ export function buildHumanDigitalTwinAnatomy(
   });
 
   // =========================================================================
-  // SYSTEM 6: NERVOUS (Brain Cortical Hemispheres, Cerebellum, Spinal Cord, Nerve Plexuses)
+  // SYSTEM 6: NERVOUS (Pink/Red Glowing Brain + Luminous Neural Pathways)
   // =========================================================================
+  const brainGroup = new THREE.Group();
+  systemGroups.nervous.add(brainGroup);
+  layerTargets.organs.push(brainGroup);
+
+  const nervesGroup = new THREE.Group();
+  systemGroups.nervous.add(nervesGroup);
+  layerTargets.nervous.push(nervesGroup);
+
   const brainMat = makeMat('nervous', {
-    color: 0xa78bfa,
-    roughness: 0.28,
-    metalness: 0.12,
+    color: 0xfb7185,
+    emissive: 0xf43f5e,
+    roughness: 0.26,
+    metalness: 0.1,
     map: brainTex,
-    emissiveIntensity: 0.28,
+    opacity: 0.98,
+    emissiveIntensity: 0.72,
   });
   const nerveMat = makeMat('nervous', {
-    color: 0xfbbf24,
-    roughness: 0.22,
-    metalness: 0.18,
-    emissiveIntensity: 0.32,
+    color: 0x38bdf8,
+    emissive: 0x67e8f9,
+    roughness: 0.2,
+    metalness: 0.15,
+    opacity: 0.82,
+    emissiveIntensity: 0.5,
   });
 
   const brainOrgan: OrganMetadata = {
     organId: 'brain',
     systemId: 'nervous',
-    name: 'Cerebral Cortex & Cerebellum',
-    shortDesc: 'Central command center governing cognition, sleep architecture, and autonomic stress signals.',
+    name: 'Brain (Pink/Red Cortical Network)',
+    shortDesc: 'Central command center governing focus, sleep architecture, and stress balance.',
     anchorPos: [0, 1.72, 0.06],
   };
   [-1, 1].forEach((side) => {
-    const lobeGeo = new THREE.SphereGeometry(0.052, 26, 22);
-    lobeGeo.scale(0.8, 0.96, 1.24);
-    attachOrganPart('nervous', brainOrgan, lobeGeo, brainMat, [side * 0.024, 1.71, 0.004]);
+    const lobeGeo = new THREE.SphereGeometry(0.053, 26, 22);
+    lobeGeo.scale(0.82, 0.96, 1.24);
+    attachOrganPart('nervous', brainOrgan, lobeGeo, brainMat, [side * 0.024, 1.71, 0.004], undefined, brainGroup);
   });
-  const cerebGeo = new THREE.SphereGeometry(0.038, 18, 14);
+  const cerebGeo = new THREE.SphereGeometry(0.039, 18, 14);
   cerebGeo.scale(1.26, 0.68, 0.8);
-  attachOrganPart('nervous', brainOrgan, cerebGeo, brainMat, [0, 1.64, -0.038]);
+  attachOrganPart('nervous', brainOrgan, cerebGeo, brainMat, [0, 1.64, -0.038], undefined, brainGroup);
 
   const spinalCordOrgan: OrganMetadata = {
     organId: 'spinal-nerves',
     systemId: 'nervous',
     name: 'Spinal Cord & Peripheral Nerves',
-    shortDesc: 'Neural highway transmitting sensory feedback and motor signals across arms and legs.',
+    shortDesc: 'Neural pathway transmitting sensory feedback and motor signals across the limbs.',
     anchorPos: [0, 1.38, -0.035],
   };
   const nervousCurves: THREE.CatmullRomCurve3[] = [];
@@ -1564,14 +1604,16 @@ export function buildHumanDigitalTwinAnatomy(
       'nervous',
       spinalCordOrgan,
       buildVariableTubeGeometry(pts, radii, 24, 8),
-      nerveMat
+      nerveMat,
+      [0, 0, 0],
+      undefined,
+      nervesGroup
     );
     if (trackPulse) {
       nervousCurves.push(new THREE.CatmullRomCurve3(pts.map((p) => new THREE.Vector3(...p))));
     }
   };
 
-  // Brainstem & Spinal Cord
   addNerve(
     [
       [0, 1.655, -0.012],
@@ -1579,12 +1621,11 @@ export function buildHumanDigitalTwinAnatomy(
       [0, 1.28, -0.024],
       [0, 0.95, -0.022],
     ],
-    [0.009, 0.007, 0.007, 0.005],
+    [0.0085, 0.0068, 0.0068, 0.005],
     true
   );
 
   [-1, 1].forEach((side) => {
-    // Brachial plexus into arms
     addNerve(
       [
         [0, 1.44, -0.022],
@@ -1595,7 +1636,6 @@ export function buildHumanDigitalTwinAnatomy(
       [0.0045, 0.004, 0.0035, 0.0028],
       true
     );
-    // Sciatic nerve trunks into legs
     addNerve(
       [
         [0, 0.95, -0.022],
@@ -1609,19 +1649,19 @@ export function buildHumanDigitalTwinAnatomy(
   });
 
   // =========================================================================
-  // ANIMATED ENERGY & FLOW PULSES (InstancedMesh for Blood & Neural Signals)
+  // ANIMATED ENERGY & FLOW PULSES
   // =========================================================================
   const pulseGeo = track(new THREE.SphereGeometry(0.0085, 10, 8));
   const cardioPulseMat = track(
     new THREE.MeshBasicMaterial({
       color: 0xfca5a5,
       transparent: true,
-      opacity: 0.9,
+      opacity: 0.92,
     })
   );
   const nervousPulseMat = track(
     new THREE.MeshBasicMaterial({
-      color: 0xfef08a,
+      color: 0xa5f3fc,
       transparent: true,
       opacity: 0.92,
     })
@@ -1640,7 +1680,7 @@ export function buildHumanDigitalTwinAnatomy(
   });
   const cardioFlowInst = new THREE.InstancedMesh(pulseGeo, cardioPulseMat, cardioTracks.length);
   cardioFlowInst.frustumCulled = false;
-  systemGroups.cardiovascular.add(cardioFlowInst);
+  vesselsGroup.add(cardioFlowInst);
 
   const nervousTracks: FlowParticleTrack[] = [];
   nervousCurves.forEach((curve, idx) => {
@@ -1655,7 +1695,7 @@ export function buildHumanDigitalTwinAnatomy(
   });
   const nervousFlowInst = new THREE.InstancedMesh(pulseGeo, nervousPulseMat, nervousTracks.length);
   nervousFlowInst.frustumCulled = false;
-  systemGroups.nervous.add(nervousFlowInst);
+  nervesGroup.add(nervousFlowInst);
 
   return {
     twinRoot,
@@ -1664,6 +1704,8 @@ export function buildHumanDigitalTwinAnatomy(
     wireMat,
     systemGroups,
     systemMaterials,
+    lungShaderMat,
+    layerTargets,
     heartGroup,
     lungsGroup,
     diaphragmMesh,
