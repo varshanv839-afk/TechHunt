@@ -1,0 +1,104 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Personal profile and baseline lifestyle intentions for a BODYVERSE user.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "email": { "type": "string", "format": "email", "maxLength": 200 },
+        "primaryGoal": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "sleepTargetHours": { "type": "number" },
+        "waterTargetLiters": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "email", "primaryGoal", "sleepTargetHours", "waterTargetLiters", "createdAt", "updatedAt"]
+    },
+    "LifestyleEntry": {
+      "title": "LifestyleEntry",
+      "description": "Daily user-entered lifestyle habits connecting nutrition, activity, sleep, stress, cognition, and hydration to the 3D Digital Twin.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "date": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "mealsConsumed": { "type": "string", "maxLength": 400 },
+        "foodCategories": { "type": "array" },
+        "nutritionQuality": { "type": "number" },
+        "eatingPattern": { "type": "string", "enum": ["regular_balanced", "rushed_irregular", "late_heavy", "light_skipped"] },
+        "activityType": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "activityDurationMin": { "type": "number" },
+        "activityIntensity": { "type": "string", "enum": ["sedentary", "light", "moderate", "vigorous"] },
+        "physicalExertion": { "type": "number" },
+        "sleepHours": { "type": "number" },
+        "sleepQuality": { "type": "number" },
+        "recoveryFeeling": { "type": "string", "enum": ["restorative", "moderate", "fragmented", "fatigued"] },
+        "stressLevel": { "type": "number" },
+        "mood": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "dailyPressure": { "type": "string", "enum": ["low", "moderate", "high"] },
+        "mentalFocus": { "type": "number" },
+        "screenTimeHours": { "type": "number" },
+        "concentrationBlocks": { "type": "number" },
+        "waterLiters": { "type": "number" },
+        "notes": { "type": "string", "maxLength": 600 },
+        "dataSource": { "type": "string", "enum": ["user_entered", "sample_demo"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId", "date", "mealsConsumed", "foodCategories", "nutritionQuality", "eatingPattern",
+        "activityType", "activityDurationMin", "activityIntensity", "physicalExertion",
+        "sleepHours", "sleepQuality", "recoveryFeeling", "stressLevel", "mood", "dailyPressure",
+        "mentalFocus", "screenTimeHours", "concentrationBlocks", "waterLiters", "notes", "dataSource",
+        "createdAt", "updatedAt"
+      ]
+    },
+    "AiAnalysisReport": {
+      "title": "AiAnalysisReport",
+      "description": "AI-generated cause-and-effect lifestyle physiology analysis saved for progress history.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "logDate": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "headline": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "summary": { "type": "string", "minLength": 1, "maxLength": 1500 },
+        "patterns": { "type": "array" },
+        "causeEffectChains": { "type": "array" },
+        "recommendations": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "logDate", "headline", "summary", "patterns", "causeEffectChains", "recommendations", "createdAt"]
+    },
+    "ChatMessage": {
+      "title": "ChatMessage",
+      "description": "Conversation turn in the BODYVERSE AI assistant.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "role": { "type": "string", "enum": ["user", "assistant"] },
+        "content": { "type": "string", "minLength": 1, "maxLength": 4000 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "role", "content", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user profile and baseline wellness targets (PII restricted to owner)."
+    },
+    "/users/{userId}/lifestyleLogs/{logId}": {
+      "schema": { "$ref": "#/entities/LifestyleEntry" },
+      "description": "Daily user lifestyle entries scoped under the owning user."
+    },
+    "/users/{userId}/aiAnalyses/{analysisId}": {
+      "schema": { "$ref": "#/entities/AiAnalysisReport" },
+      "description": "Saved AI body analysis reports scoped under the owning user."
+    },
+    "/users/{userId}/chatMessages/{messageId}": {
+      "schema": { "$ref": "#/entities/ChatMessage" },
+      "description": "BODYVERSE AI assistant messages scoped under the owning user."
+    }
+  }
+}

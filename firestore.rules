@@ -1,0 +1,213 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Primitive Helpers
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidDateString(d) {
+      return d is string && d.size() == 10 && d.matches('^\\d{4}-\\d{2}-\\d{2}$');
+    }
+
+    // Entity Validators
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll([
+          'uid', 'displayName', 'email', 'primaryGoal',
+          'sleepTargetHours', 'waterTargetLiters', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'displayName', 'email', 'primaryGoal',
+          'sleepTargetHours', 'waterTargetLiters', 'createdAt', 'updatedAt'
+        ])
+        && data.uid is string && data.uid == userId && isValidId(data.uid)
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 200
+        && data.primaryGoal is string && data.primaryGoal.size() >= 1 && data.primaryGoal.size() <= 160
+        && data.sleepTargetHours is number && data.sleepTargetHours >= 4 && data.sleepTargetHours <= 12
+        && data.waterTargetLiters is number && data.waterTargetLiters >= 0.5 && data.waterTargetLiters <= 8
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidLifestyleEntry(data, userId) {
+      return data.keys().hasAll([
+          'userId', 'date', 'mealsConsumed', 'foodCategories', 'nutritionQuality', 'eatingPattern',
+          'activityType', 'activityDurationMin', 'activityIntensity', 'physicalExertion',
+          'sleepHours', 'sleepQuality', 'recoveryFeeling', 'stressLevel', 'mood', 'dailyPressure',
+          'mentalFocus', 'screenTimeHours', 'concentrationBlocks', 'waterLiters', 'notes', 'dataSource',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'userId', 'date', 'mealsConsumed', 'foodCategories', 'nutritionQuality', 'eatingPattern',
+          'activityType', 'activityDurationMin', 'activityIntensity', 'physicalExertion',
+          'sleepHours', 'sleepQuality', 'recoveryFeeling', 'stressLevel', 'mood', 'dailyPressure',
+          'mentalFocus', 'screenTimeHours', 'concentrationBlocks', 'waterLiters', 'notes', 'dataSource',
+          'createdAt', 'updatedAt'
+        ])
+        && data.userId is string && data.userId == userId && isValidId(data.userId)
+        && isValidDateString(data.date)
+        && data.mealsConsumed is string && data.mealsConsumed.size() <= 400
+        && data.foodCategories is list && data.foodCategories.size() <= 10
+        && (data.foodCategories.size() == 0 || data.foodCategories[0] is string)
+        && data.nutritionQuality is number && data.nutritionQuality >= 1 && data.nutritionQuality <= 10
+        && data.eatingPattern in ['regular_balanced', 'rushed_irregular', 'late_heavy', 'light_skipped']
+        && data.activityType is string && data.activityType.size() >= 1 && data.activityType.size() <= 80
+        && data.activityDurationMin is number && data.activityDurationMin >= 0 && data.activityDurationMin <= 600
+        && data.activityIntensity in ['sedentary', 'light', 'moderate', 'vigorous']
+        && data.physicalExertion is number && data.physicalExertion >= 1 && data.physicalExertion <= 10
+        && data.sleepHours is number && data.sleepHours >= 0 && data.sleepHours <= 24
+        && data.sleepQuality is number && data.sleepQuality >= 1 && data.sleepQuality <= 10
+        && data.recoveryFeeling in ['restorative', 'moderate', 'fragmented', 'fatigued']
+        && data.stressLevel is number && data.stressLevel >= 1 && data.stressLevel <= 10
+        && data.mood is string && data.mood.size() >= 1 && data.mood.size() <= 60
+        && data.dailyPressure in ['low', 'moderate', 'high']
+        && data.mentalFocus is number && data.mentalFocus >= 1 && data.mentalFocus <= 10
+        && data.screenTimeHours is number && data.screenTimeHours >= 0 && data.screenTimeHours <= 24
+        && data.concentrationBlocks is number && data.concentrationBlocks >= 0 && data.concentrationBlocks <= 20
+        && data.waterLiters is number && data.waterLiters >= 0 && data.waterLiters <= 12
+        && data.notes is string && data.notes.size() <= 600
+        && data.dataSource in ['user_entered', 'sample_demo']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAiAnalysis(data, userId) {
+      return data.keys().hasAll([
+          'userId', 'logDate', 'headline', 'summary',
+          'patterns', 'causeEffectChains', 'recommendations', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'userId', 'logDate', 'headline', 'summary',
+          'patterns', 'causeEffectChains', 'recommendations', 'createdAt'
+        ])
+        && data.userId is string && data.userId == userId && isValidId(data.userId)
+        && isValidDateString(data.logDate)
+        && data.headline is string && data.headline.size() >= 1 && data.headline.size() <= 200
+        && data.summary is string && data.summary.size() >= 1 && data.summary.size() <= 1500
+        && data.patterns is list && data.patterns.size() <= 10
+        && (data.patterns.size() == 0 || data.patterns[0] is string)
+        && data.causeEffectChains is list && data.causeEffectChains.size() <= 10
+        && (data.causeEffectChains.size() == 0 || data.causeEffectChains[0] is string)
+        && data.recommendations is list && data.recommendations.size() <= 10
+        && (data.recommendations.size() == 0 || data.recommendations[0] is string)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidChatMessage(data, userId) {
+      return data.keys().hasAll(['userId', 'role', 'content', 'createdAt'])
+        && data.keys().hasOnly(['userId', 'role', 'content', 'createdAt'])
+        && data.userId is string && data.userId == userId && isValidId(data.userId)
+        && data.role in ['user', 'assistant']
+        && data.content is string && data.content.size() >= 1 && data.content.size() <= 4000
+        && data.createdAt is timestamp;
+    }
+
+    // Collection Rules
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if false;
+      allow create: if isVerifiedUser()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'displayName', 'email', 'primaryGoal',
+          'sleepTargetHours', 'waterTargetLiters', 'updatedAt'
+        ]);
+      allow delete: if false;
+
+      match /lifestyleLogs/{logId} {
+        allow get: if isValidId(userId) && isValidId(logId) && isOwner(userId);
+        allow list: if isValidId(userId) && isOwner(userId) && resource.data.userId == request.auth.uid;
+        allow create: if isVerifiedUser()
+          && isValidId(userId)
+          && isValidId(logId)
+          && isOwner(userId)
+          && exists(/databases/$(database)/documents/users/$(userId))
+          && isValidLifestyleEntry(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isVerifiedUser()
+          && isValidId(userId)
+          && isValidId(logId)
+          && isOwner(userId)
+          && isValidLifestyleEntry(incoming(), userId)
+          && incoming().userId == existing().userId
+          && incoming().date == existing().date
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'mealsConsumed', 'foodCategories', 'nutritionQuality', 'eatingPattern',
+            'activityType', 'activityDurationMin', 'activityIntensity', 'physicalExertion',
+            'sleepHours', 'sleepQuality', 'recoveryFeeling', 'stressLevel', 'mood', 'dailyPressure',
+            'mentalFocus', 'screenTimeHours', 'concentrationBlocks', 'waterLiters', 'notes', 'dataSource',
+            'updatedAt'
+          ]);
+        allow delete: if isVerifiedUser() && isValidId(userId) && isValidId(logId) && isOwner(userId);
+      }
+
+      match /aiAnalyses/{analysisId} {
+        allow get: if isValidId(userId) && isValidId(analysisId) && isOwner(userId);
+        allow list: if isValidId(userId) && isOwner(userId) && resource.data.userId == request.auth.uid;
+        allow create: if isVerifiedUser()
+          && isValidId(userId)
+          && isValidId(analysisId)
+          && isOwner(userId)
+          && exists(/databases/$(database)/documents/users/$(userId))
+          && isValidAiAnalysis(incoming(), userId)
+          && incoming().createdAt == request.time;
+        allow update: if false;
+        allow delete: if isVerifiedUser() && isValidId(userId) && isValidId(analysisId) && isOwner(userId);
+      }
+
+      match /chatMessages/{messageId} {
+        allow get: if isValidId(userId) && isValidId(messageId) && isOwner(userId);
+        allow list: if isValidId(userId) && isOwner(userId) && resource.data.userId == request.auth.uid;
+        allow create: if isVerifiedUser()
+          && isValidId(userId)
+          && isValidId(messageId)
+          && isOwner(userId)
+          && exists(/databases/$(database)/documents/users/$(userId))
+          && isValidChatMessage(incoming(), userId)
+          && incoming().createdAt == request.time;
+        allow update: if false;
+        allow delete: if isVerifiedUser() && isValidId(userId) && isValidId(messageId) && isOwner(userId);
+      }
+    }
+  }
+}

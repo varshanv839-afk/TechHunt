@@ -1,6 +1,6 @@
 {
-  "name": "",
-  "description": "",
+  "name": "BODYVERSE",
+  "description": "Your Life. Your Body. Your Digital Twin. An interactive 3D Human Digital Twin and AI lifestyle physiology platform.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }
