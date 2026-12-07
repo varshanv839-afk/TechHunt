@@ -358,15 +358,15 @@ export function buildHumanDigitalTwinAnatomy(
   const muscleTex = track(createMuscleStriationTexture(maxAnisotropy));
   const brainTex = track(createBrainCorticalTexture(maxAnisotropy));
 
-  // Holographic Fresnel Shader Material for semi-transparent human shell
+  // Holographic Glass-Like Fresnel Shader Material for semi-transparent human shell
   const shellMat = track(
     new THREE.ShaderMaterial({
       uniforms: {
         uTime: { value: 0 },
-        uColor: { value: new THREE.Color(0x38bdf8) },
-        uRimColor: { value: new THREE.Color(0x67e8f9) },
-        uOpacity: { value: 0.24 },
-        uScanIntensity: { value: 0.38 },
+        uColor: { value: new THREE.Color(0x0ea5e9) },
+        uRimColor: { value: new THREE.Color(0xe0f2fe) },
+        uOpacity: { value: 0.28 },
+        uScanIntensity: { value: 0.48 },
       },
       vertexShader: `
         varying vec3 vNormal;
@@ -395,17 +395,21 @@ export function buildHumanDigitalTwinAnatomy(
         void main() {
           vec3 N = normalize(vNormal);
           vec3 V = normalize(vViewPos);
-          float fresnel = pow(1.0 - clamp(abs(dot(N, V)), 0.0, 1.0), 2.35);
+          float ndotv = clamp(abs(dot(N, V)), 0.0, 1.0);
+          float fresnel = pow(1.0 - ndotv, 2.2);
+          float specRim = pow(1.0 - ndotv, 5.0);
 
-          // Subtle vertical diagnostic scan band sweeping gently head-to-toe
-          float scanPos = mod(uTime * 0.26, 2.15) - 0.15;
-          float scanLine = exp(-pow((vWorldPos.y - scanPos) / 0.045, 2.0)) * uScanIntensity;
+          // Dual smooth biometric scan beams sweeping gently
+          float scanPos = mod(uTime * 0.24, 2.2) - 0.18;
+          float scanLine = exp(-pow((vWorldPos.y - scanPos) / 0.038, 2.0)) * uScanIntensity;
 
-          // Subtle horizontal anatomical grid lines
-          float grid = smoothstep(0.92, 1.0, abs(sin(vWorldPos.y * 42.0))) * 0.08;
+          // Fine holographic horizontal & meridian telemetry lines
+          float horizGrid = smoothstep(0.95, 1.0, abs(sin(vWorldPos.y * 56.0))) * 0.09;
+          float vertGrid = smoothstep(0.975, 1.0, abs(sin(vWorldPos.x * 48.0))) * 0.05;
 
-          vec3 col = mix(uColor, uRimColor, fresnel) + vec3(0.42, 0.92, 1.0) * (scanLine + grid);
-          float alpha = clamp(uOpacity * (0.14 + fresnel * 1.15) + scanLine * 0.25 + grid * 0.15, 0.02, 0.62);
+          vec3 baseBody = mix(uColor * 0.65, uRimColor, fresnel * 0.9 + specRim * 0.45);
+          vec3 col = baseBody + vec3(0.65, 0.96, 1.0) * (scanLine + horizGrid + vertGrid + specRim * 0.35);
+          float alpha = clamp(uOpacity * (0.09 + fresnel * 1.25 + specRim * 0.45) + scanLine * 0.28 + horizGrid * 0.14, 0.015, 0.7);
 
           gl_FragColor = vec4(col, alpha);
         }
@@ -418,10 +422,10 @@ export function buildHumanDigitalTwinAnatomy(
 
   const wireMat = track(
     new THREE.MeshBasicMaterial({
-      color: 0x38bdf8,
+      color: 0x7dd3fc,
       wireframe: true,
       transparent: true,
-      opacity: 0.045,
+      opacity: 0.038,
       depthWrite: false,
     })
   );

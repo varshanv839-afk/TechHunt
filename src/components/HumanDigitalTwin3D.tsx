@@ -7,6 +7,8 @@ import {
   ChevronUp,
   Eye,
   Layers,
+  Maximize2,
+  Minimize2,
   RefreshCw,
   RotateCcw,
   Tag,
@@ -30,6 +32,8 @@ interface HumanDigitalTwin3DProps {
   activeConnectionLabel?: string | null;
   onSelectSystem: (system: BodySystemId | null) => void;
   onSelectOrgan?: (organ: OrganMetadata | null) => void;
+  onToggleExpand?: () => void;
+  isExpanded?: boolean;
   heightClass?: string;
 }
 
@@ -119,6 +123,22 @@ function createContactShadowTexture(): THREE.CanvasTexture {
   return tex;
 }
 
+function createParticleGlowTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 64;
+  canvas.height = 64;
+  const ctx = canvas.getContext('2d')!;
+  const grad = ctx.createRadialGradient(32, 32, 2, 32, 32, 30);
+  grad.addColorStop(0, 'rgba(224, 242, 254, 1)');
+  grad.addColorStop(0.35, 'rgba(56, 189, 248, 0.72)');
+  grad.addColorStop(1, 'rgba(56, 189, 248, 0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 64, 64);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
 export const HumanDigitalTwin3D: React.FC<HumanDigitalTwin3DProps> = ({
   model,
   selectedSystem,
@@ -126,6 +146,8 @@ export const HumanDigitalTwin3D: React.FC<HumanDigitalTwin3DProps> = ({
   activeConnectionLabel,
   onSelectSystem,
   onSelectOrgan,
+  onToggleExpand,
+  isExpanded = false,
   heightClass = 'h-[640px]',
 }) => {
   const mountRef = useRef<HTMLDivElement | null>(null);
@@ -249,8 +271,8 @@ export const HumanDigitalTwin3D: React.FC<HumanDigitalTwin3DProps> = ({
     const height = container.clientHeight || 640;
 
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0x040916);
-    scene.fog = new THREE.Fog(0x040916, 6.5, 16);
+    scene.background = new THREE.Color(0x030816);
+    scene.fog = new THREE.Fog(0x030816, 6.2, 15.5);
 
     const camera = new THREE.PerspectiveCamera(34, width / height, 0.1, 40);
     camera.position.set(0, 0.96, 3.35);
@@ -354,24 +376,143 @@ export const HumanDigitalTwin3D: React.FC<HumanDigitalTwin3DProps> = ({
     disposables.push(holoFloorGeo, holoFloorMat);
 
     // Subtle dark obsidian plinth beneath floor disc
-    const plinthGeo = new THREE.CylinderGeometry(0.68, 0.76, 0.036, 48);
+    const plinthGeo = new THREE.CylinderGeometry(0.72, 0.84, 0.04, 56);
     const plinthMat = new THREE.MeshStandardMaterial({
-      color: 0x0b152d,
-      roughness: 0.35,
-      metalness: 0.42,
+      color: 0x07122b,
+      roughness: 0.28,
+      metalness: 0.52,
     });
     const plinth = new THREE.Mesh(plinthGeo, plinthMat);
-    plinth.position.y = -0.018;
+    plinth.position.y = -0.02;
     plinth.receiveShadow = !isSoftwareGl;
     scene.add(plinth);
     disposables.push(plinthGeo, plinthMat);
 
+    // Glowing holographic pedestal emitter rim
+    const pedestalRimGeo = new THREE.TorusGeometry(0.73, 0.0045, 10, 72);
+    const pedestalRimMat = new THREE.MeshBasicMaterial({
+      color: 0x38bdf8,
+      transparent: true,
+      opacity: 0.65,
+    });
+    const pedestalRim = new THREE.Mesh(pedestalRimGeo, pedestalRimMat);
+    pedestalRim.rotation.x = Math.PI / 2;
+    pedestalRim.position.y = 0.002;
+    scene.add(pedestalRim);
+    disposables.push(pedestalRimGeo, pedestalRimMat);
+
+    // Volumetric Holographic Projection Light Beam Cylinder
+    const beamGeo = new THREE.CylinderGeometry(0.48, 0.72, 2.08, 48, 1, true);
+    const beamMat = new THREE.ShaderMaterial({
+      uniforms: {
+        uTime: { value: 0 },
+      },
+      vertexShader: `
+        varying vec2 vUv;
+        void main() {
+          vUv = uv;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: `
+        uniform float uTime;
+        varying vec2 vUv;
+        void main() {
+          float vertFade = pow(1.0 - vUv.y, 1.85) * smoothstep(0.0, 0.08, vUv.y);
+          float rays = 0.75 + 0.25 * sin(vUv.x * 37.699 + uTime * 0.45);
+          vec3 col = mix(vec3(0.08, 0.65, 0.98), vec3(0.85, 0.96, 1.0), 1.0 - vUv.y);
+          gl_FragColor = vec4(col, vertFade * rays * 0.085);
+        }
+      `,
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      side: THREE.DoubleSide,
+    });
+    const lightBeam = new THREE.Mesh(beamGeo, beamMat);
+    lightBeam.position.y = 1.04;
+    scene.add(lightBeam);
+    disposables.push(beamGeo, beamMat);
+
+    // Four vertical corner laboratory projector guides
+    const cornerBeamGeo = new THREE.CylinderGeometry(0.0022, 0.0045, 1.95, 8, 1, true);
+    const cornerBeamMat = new THREE.MeshBasicMaterial({
+      color: 0x38bdf8,
+      transparent: true,
+      opacity: 0.14,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    });
+    [
+      [-0.5, -0.5],
+      [0.5, -0.5],
+      [-0.5, 0.5],
+      [0.5, 0.5],
+    ].forEach(([bx, bz]) => {
+      const shaft = new THREE.Mesh(cornerBeamGeo, cornerBeamMat);
+      shaft.position.set(bx, 0.98, bz);
+      scene.add(shaft);
+    });
+    disposables.push(cornerBeamGeo, cornerBeamMat);
+
+    // Inclined orbital telemetry arcs around the human hologram
+    const orbitRingGeo1 = new THREE.TorusGeometry(0.62, 0.0022, 8, 72);
+    const orbitRingMat1 = new THREE.MeshBasicMaterial({
+      color: 0x38bdf8,
+      transparent: true,
+      opacity: 0.22,
+    });
+    const orbitRing1 = new THREE.Mesh(orbitRingGeo1, orbitRingMat1);
+    orbitRing1.position.y = 0.94;
+    orbitRing1.rotation.set(Math.PI / 2.25, 0.16, 0);
+    scene.add(orbitRing1);
+
+    const orbitRingGeo2 = new THREE.TorusGeometry(0.76, 0.0018, 8, 72);
+    const orbitRingMat2 = new THREE.MeshBasicMaterial({
+      color: 0xe0f2fe,
+      transparent: true,
+      opacity: 0.14,
+    });
+    const orbitRing2 = new THREE.Mesh(orbitRingGeo2, orbitRingMat2);
+    orbitRing2.position.y = 0.94;
+    orbitRing2.rotation.set(Math.PI / 1.8, -0.22, 0);
+    scene.add(orbitRing2);
+    disposables.push(orbitRingGeo1, orbitRingMat1, orbitRingGeo2, orbitRingMat2);
+
+    // Floating holographic data particles drifting inside the laboratory chamber
+    const particleTex = createParticleGlowTexture();
+    const particleCount = 120;
+    const particlePositions = new Float32Array(particleCount * 3);
+    const particleSpeeds = new Float32Array(particleCount);
+    for (let i = 0; i < particleCount; i++) {
+      const angle = (i / particleCount) * Math.PI * 2 + (i % 7) * 0.4;
+      const radius = 0.48 + ((i * 37) % 100) / 145;
+      particlePositions[i * 3] = Math.cos(angle) * radius;
+      particlePositions[i * 3 + 1] = ((i * 53) % 100) / 50;
+      particlePositions[i * 3 + 2] = Math.sin(angle) * radius;
+      particleSpeeds[i] = 0.08 + ((i * 19) % 100) / 700;
+    }
+    const particleGeo = new THREE.BufferGeometry();
+    particleGeo.setAttribute('position', new THREE.BufferAttribute(particlePositions, 3));
+    const particleMat = new THREE.PointsMaterial({
+      map: particleTex,
+      size: 0.032,
+      transparent: true,
+      opacity: 0.72,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      color: 0xbae6fd,
+    });
+    const labParticles = new THREE.Points(particleGeo, particleMat);
+    scene.add(labParticles);
+    disposables.push(particleTex, particleGeo, particleMat);
+
     // Subtle animated holographic scanner ring orbiting the figure
     const scanRingGeo = new THREE.TorusGeometry(0.46, 0.0025, 8, 64);
     const scanRingMat = new THREE.MeshBasicMaterial({
-      color: 0x38bdf8,
+      color: 0x67e8f9,
       transparent: true,
-      opacity: 0.28,
+      opacity: 0.34,
     });
     const scanRing = new THREE.Mesh(scanRingGeo, scanRingMat);
     scanRing.rotation.x = Math.PI / 2;
@@ -542,11 +683,23 @@ export const HumanDigitalTwin3D: React.FC<HumanDigitalTwin3DProps> = ({
       const multiHighlighted = highlightedRef.current;
       const mode = viewModeRef.current;
 
-      // Update hologram Fresnel scan uniform & floor ring rotation
+      // Update hologram Fresnel scan, volumetric light beam, orbital telemetry, & floating particles
       anatomy.shellMat.uniforms.uTime.value = elapsed;
+      beamMat.uniforms.uTime.value = elapsed;
       holoFloor.rotation.z = elapsed * 0.08;
+      orbitRing1.rotation.z = elapsed * 0.14;
+      orbitRing2.rotation.z = -elapsed * 0.1;
       scanRing.position.y = 0.06 + ((Math.sin(elapsed * 0.65) + 1) * 0.5) * 1.66;
-      scanRingMat.opacity = activeSys ? 0.14 : 0.26;
+      scanRingMat.opacity = activeSys ? 0.14 : 0.32;
+
+      const posAttr = particleGeo.getAttribute('position') as THREE.BufferAttribute;
+      for (let i = 0; i < particleCount; i++) {
+        let py = posAttr.getY(i) + particleSpeeds[i] * dt;
+        if (py > 2.02) py = 0.04;
+        posAttr.setY(i, py);
+      }
+      posAttr.needsUpdate = true;
+      labParticles.rotation.y = elapsed * 0.045;
 
       // Heartbeat & Respiratory Breathing cycles
       const hrHz = curModel.estimatedPulseVisualBpm / 60;
@@ -891,6 +1044,16 @@ export const HumanDigitalTwin3D: React.FC<HumanDigitalTwin3DProps> = ({
           <RotateCcw className="w-3 h-3" />
           Reset
         </button>
+        {onToggleExpand && (
+          <button
+            type="button"
+            onClick={onToggleExpand}
+            title={isExpanded ? 'Exit full laboratory view' : 'Expand full laboratory view'}
+            className="p-2 rounded-lg bg-[#071128]/92 border border-cyan-400/30 text-cyan-200 hover:bg-[#0E1E44] cursor-pointer"
+          >
+            {isExpanded ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
+          </button>
+        )}
       </div>
 
       {/* Collapsible Unified Bottom Control Dock */}

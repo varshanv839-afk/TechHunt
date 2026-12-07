@@ -604,6 +604,10 @@ export default function App() {
                 onSelectSystem={setSelectedSystem}
                 onApplyPresetPatch={applyPresetPatch}
                 onNavigate={navigate}
+                analysis={analysis}
+                dailyInsight={dailyInsight}
+                aiLoading={analysisLoading}
+                onRunAi={runBodyAnalysis}
               />
             )}
 
