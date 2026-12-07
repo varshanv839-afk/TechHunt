@@ -478,7 +478,13 @@ export default function App() {
             </div>
           </header>
 
-          <main className="flex-1 max-w-[1320px] w-full mx-auto px-5 py-6">
+          <main
+            className={
+              activeSection === 'dashboard'
+                ? 'flex-1 w-full bg-[#050A17] text-slate-100'
+                : 'flex-1 max-w-[1320px] w-full mx-auto px-5 py-6'
+            }
+          >
             {activeSection === 'dashboard' && (
               <DashboardPage
                 userName={displayName}
@@ -489,6 +495,10 @@ export default function App() {
                 insightLoading={insightLoading}
                 insightError={insightError}
                 onRefreshInsight={refreshDailyInsight}
+                analysis={analysis}
+                analysisLoading={analysisLoading}
+                analysisError={analysisError}
+                onRunAnalysis={runBodyAnalysis}
                 onNavigate={navigate}
                 onExploreSystem={exploreSystemIn3D}
               />

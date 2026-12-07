@@ -1,18 +1,19 @@
-import React from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   Activity,
+  AlertCircle,
   ArrowRight,
+  ArrowUpRight,
   Brain,
-  Droplets,
+  CheckCircle2,
   FileText,
-  Flame,
   GitBranch,
   MessageSquare,
-  Moon,
   RefreshCw,
+  ShieldAlert,
   Sliders,
   Sparkles,
-  Utensils,
+  TrendingUp,
 } from 'lucide-react';
 import {
   Area,
@@ -25,9 +26,14 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import heroTwinImg from '../assets/images/hero_digital_twin_lab_1796617015811.jpg';
-import { STATE_VISUALS } from '../engine/physiologyEngine';
+import { HumanDigitalTwin3D } from '../components/HumanDigitalTwin3D';
+import { AnatomicalMiniIcon } from '../components/dashboard/AnatomicalMiniIcon';
+import { BodyConnectionMap } from '../components/dashboard/BodyConnectionMap';
+import { LifestyleSignalOrbit } from '../components/dashboard/LifestyleSignalOrbit';
+import { LifestyleTimeline } from '../components/dashboard/LifestyleTimeline';
+import { STATE_VISUALS, SYSTEM_META } from '../engine/physiologyEngine';
 import type {
+  BodyAnalysisResponse,
   BodySystemId,
   DailyInsightResponse,
   LifestyleEntry,
@@ -44,9 +50,52 @@ interface DashboardPageProps {
   insightLoading: boolean;
   insightError: string | null;
   onRefreshInsight: () => void;
+  analysis: BodyAnalysisResponse | null;
+  analysisLoading: boolean;
+  analysisError: string | null;
+  onRunAnalysis: () => void;
   onNavigate: (section: NavSection) => void;
   onExploreSystem: (systemId: BodySystemId) => void;
 }
+
+const LEFT_WING_SYSTEMS: BodySystemId[] = ['nervous', 'cardiovascular', 'respiratory'];
+const RIGHT_WING_SYSTEMS: BodySystemId[] = ['muscular', 'skeletal', 'digestive'];
+
+const SYSTEM_GLOW_STYLES: Record<
+  BodySystemId,
+  { accentHex: string; ringClass: string; badgeText: string }
+> = {
+  cardiovascular: {
+    accentHex: '#EF4444',
+    ringClass: 'border-red-400/45 shadow-[0_0_24px_rgba(239,68,68,0.18)]',
+    badgeText: 'text-red-300',
+  },
+  respiratory: {
+    accentHex: '#38BDF8',
+    ringClass: 'border-sky-400/45 shadow-[0_0_24px_rgba(56,189,248,0.18)]',
+    badgeText: 'text-sky-300',
+  },
+  muscular: {
+    accentHex: '#F59E0B',
+    ringClass: 'border-amber-400/45 shadow-[0_0_24px_rgba(245,158,11,0.18)]',
+    badgeText: 'text-amber-300',
+  },
+  skeletal: {
+    accentHex: '#94A3B8',
+    ringClass: 'border-slate-300/40 shadow-[0_0_24px_rgba(148,163,184,0.14)]',
+    badgeText: 'text-slate-200',
+  },
+  digestive: {
+    accentHex: '#2DD4BF',
+    ringClass: 'border-teal-400/45 shadow-[0_0_24px_rgba(45,212,191,0.18)]',
+    badgeText: 'text-teal-300',
+  },
+  nervous: {
+    accentHex: '#A78BFA',
+    ringClass: 'border-violet-400/45 shadow-[0_0_24px_rgba(139,92,246,0.2)]',
+    badgeText: 'text-violet-300',
+  },
+};
 
 export const DashboardPage: React.FC<DashboardPageProps> = ({
   userName,
@@ -57,432 +106,885 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
   insightLoading,
   insightError,
   onRefreshInsight,
+  analysis,
+  analysisLoading,
+  analysisError,
+  onRunAnalysis,
   onNavigate,
   onExploreSystem,
 }) => {
+  const [heroSelectedSystem, setHeroSelectedSystem] = useState<BodySystemId | null>(null);
+  const [orbitHighlighted, setOrbitHighlighted] = useState<BodySystemId[]>([]);
+  const [orbitLabel, setOrbitLabel] = useState<string | null>(null);
+
   const formattedDate = new Date().toLocaleDateString('en-US', {
     weekday: 'long',
-    month: 'long',
+    month: 'short',
     day: 'numeric',
     year: 'numeric',
   });
 
-  const weeklyChartData = [...entries]
-    .slice(0, 7)
-    .reverse()
-    .map((e) => ({
-      day: e.date.slice(5),
-      sleepHours: e.sleepHours,
-      stressLevel: e.stressLevel,
-      activityMin: e.activityDurationMin,
-      nutritionQuality: e.nutritionQuality,
-    }));
+  const isDemoData = currentEntry.dataSource === 'sample_demo';
+  const hasAnyUserData = entries.some((e) => e.dataSource === 'user_entered');
+
+  const weeklyChartData = useMemo(
+    () =>
+      [...entries]
+        .slice(0, 7)
+        .reverse()
+        .map((e) => ({
+          day: e.date.slice(5),
+          sleepHours: e.sleepHours,
+          stressLevel: e.stressLevel,
+          activityMin: e.activityDurationMin,
+          nutritionQuality: e.nutritionQuality,
+        })),
+    [entries]
+  );
+
+  const activeHeroSystem = heroSelectedSystem ? twinModel.systems[heroSelectedSystem] : null;
+  const activeHeroHighlighted = heroSelectedSystem
+    ? twinModel.systems[heroSelectedSystem].interconnectedSystems
+    : orbitHighlighted;
+
+  const positiveObservations = useMemo(
+    () => (analysis?.observations ?? []).filter((o) => o.patternType === 'positive'),
+    [analysis]
+  );
+  const attentionObservations = useMemo(
+    () => (analysis?.observations ?? []).filter((o) => o.patternType === 'negative'),
+    [analysis]
+  );
+
+  const handleSelectWingSystem = (sysId: BodySystemId | null) => {
+    setOrbitHighlighted([]);
+    setOrbitLabel(null);
+    setHeroSelectedSystem((prev) => (prev === sysId ? null : sysId));
+  };
+
+  const handleOrbitHighlight = (systems: BodySystemId[], label: string) => {
+    setHeroSelectedSystem(null);
+    setOrbitHighlighted(systems);
+    setOrbitLabel(label);
+  };
 
   const strainedCount = Object.values(twinModel.systems).filter((s) => s.state === 'strained').length;
   const supportedCount = Object.values(twinModel.systems).filter((s) => s.state === 'supported').length;
 
-  return (
-    <div className="space-y-6">
-      {/* A. Welcome Section */}
-      <section className="bg-white border border-slate-200 rounded-2xl overflow-hidden grid grid-cols-1 lg:grid-cols-12">
-        <div className="lg:col-span-8 p-6 md:p-7 flex flex-col justify-between gap-5">
-          <div>
-            <div className="text-xs font-medium text-[#2563EB] mb-1.5">
-              {formattedDate} · Daily Digital Twin Overview
+  const renderSystemIndicatorCard = (sysId: BodySystemId, side: 'left' | 'right') => {
+    const sys = twinModel.systems[sysId];
+    const vis = STATE_VISUALS[sys.state];
+    const glow = SYSTEM_GLOW_STYLES[sysId];
+    const isSelected =
+      heroSelectedSystem === sysId ||
+      (heroSelectedSystem === null && orbitHighlighted.includes(sysId));
+
+    return (
+      <div key={sysId} className="relative flex items-center gap-2">
+        {side === 'right' && (
+          <svg
+            viewBox="0 0 42 20"
+            className="hidden xl:block w-10 h-5 shrink-0 pointer-events-none"
+            aria-hidden="true"
+          >
+            <line
+              x1="0"
+              y1="10"
+              x2="42"
+              y2="10"
+              stroke={isSelected ? glow.accentHex : 'rgba(56,189,248,0.28)'}
+              strokeWidth={isSelected ? 2 : 1.2}
+              strokeDasharray="5 5"
+              className={isSelected ? 'animate-dash-flow' : ''}
+            />
+            <circle cx="4" cy="10" r="2.5" fill={glow.accentHex} />
+          </svg>
+        )}
+
+        <button
+          type="button"
+          onClick={() => handleSelectWingSystem(sysId)}
+          className={`w-full rounded-xl border p-3.5 text-left transition-all duration-200 cursor-pointer backdrop-blur-md ${
+            isSelected
+              ? `bg-[#0F2147]/95 ${glow.ringClass}`
+              : 'bg-[#081229]/80 border-slate-700/80 hover:border-cyan-400/50 hover:bg-[#0B1836]'
+          }`}
+        >
+          <div className="flex items-center gap-3">
+            <AnatomicalMiniIcon systemId={sysId} className="w-10 h-10 shrink-0" />
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-display text-sm font-bold text-white truncate">
+                  {sys.shortLabel}
+                </span>
+                <span className="font-mono-tabular text-xs font-bold text-cyan-300 shrink-0">
+                  {sys.estimatedAlignment}%
+                </span>
+              </div>
+              <div className="text-[11px] font-semibold mt-0.5" style={{ color: vis.hex }}>
+                {sys.stateLabel}
+              </div>
+              <div className="text-[11px] text-slate-400 truncate mt-0.5">
+                {sys.relevantFactors[0]}
+              </div>
             </div>
-            <h1 className="font-display text-2xl md:text-3xl font-bold tracking-tight text-[#0B1B36]">
+          </div>
+        </button>
+
+        {side === 'left' && (
+          <svg
+            viewBox="0 0 42 20"
+            className="hidden xl:block w-10 h-5 shrink-0 pointer-events-none"
+            aria-hidden="true"
+          >
+            <line
+              x1="0"
+              y1="10"
+              x2="42"
+              y2="10"
+              stroke={isSelected ? glow.accentHex : 'rgba(56,189,248,0.28)'}
+              strokeWidth={isSelected ? 2 : 1.2}
+              strokeDasharray="5 5"
+              className={isSelected ? 'animate-dash-flow' : ''}
+            />
+            <circle cx="38" cy="10" r="2.5" fill={glow.accentHex} />
+          </svg>
+        )}
+      </div>
+    );
+  };
+
+  return (
+    <div
+      className="min-h-full w-full px-5 py-6 md:px-8 md:py-7 space-y-7"
+      style={{
+        backgroundImage:
+          'radial-gradient(ellipse 75% 42% at 50% 10%, rgba(37, 99, 235, 0.18), rgba(5, 10, 23, 0))',
+      }}
+    >
+      <div className="max-w-[1360px] mx-auto space-y-7">
+        {/* Command Center Header */}
+        <header className="rounded-2xl border border-cyan-400/20 bg-[#081229]/85 backdrop-blur-md p-5 md:p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-5">
+          <div className="space-y-1.5">
+            <div className="flex flex-wrap items-center gap-2 text-xs text-cyan-300 font-medium">
+              <span>{formattedDate}</span>
+              <span className="text-slate-500">·</span>
+              <span>Human Digital Twin Command Center</span>
+              <span className="text-slate-500">·</span>
+              <span className={isDemoData ? 'text-amber-300' : 'text-emerald-300'}>
+                {isDemoData ? 'Demo Profile Active' : 'Saved User Data'}
+              </span>
+            </div>
+            <h1 className="font-display text-2xl md:text-3xl font-bold text-white tracking-tight">
               Welcome back, {userName}
             </h1>
-            <p className="text-sm text-slate-600 mt-2 max-w-2xl leading-relaxed">
-              Today’s habits reflect an estimated{' '}
-              <span className="font-semibold text-[#0B1B36] font-mono-tabular">
-                {twinModel.overallBalanceEstimate}%
+            <p className="text-xs md:text-sm text-slate-300 max-w-2xl leading-relaxed">
+              Your Life. Your Body. Your Digital Twin. Today’s habits show{' '}
+              <span className="font-mono-tabular font-semibold text-emerald-300">
+                {supportedCount} positive
               </span>{' '}
-              whole-body alignment across six physiological systems —{' '}
-              <span className="font-medium text-emerald-700">{supportedCount} positive</span> and{' '}
-              <span className="font-medium text-[#DC2626]">{strainedCount} needing attention</span>.
+              and{' '}
+              <span className="font-mono-tabular font-semibold text-red-300">
+                {strainedCount} attention-needed
+              </span>{' '}
+              physiological patterns across six interconnected systems.
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-3">
+          <div className="flex flex-wrap items-center gap-4 shrink-0">
+            <div className="rounded-xl border border-slate-700/80 bg-[#0B1633] px-4 py-2.5">
+              <div className="text-[11px] text-slate-400">Est. Twin Alignment</div>
+              <div className="font-mono-tabular text-xl font-bold text-cyan-300">
+                {twinModel.overallBalanceEstimate}%
+              </div>
+            </div>
+            <div className="rounded-xl border border-slate-700/80 bg-[#0B1633] px-4 py-2.5">
+              <div className="text-[11px] text-slate-400">Activity Readiness</div>
+              <div className="font-mono-tabular text-xl font-bold text-amber-300">
+                {twinModel.activityScoreEstimate}%
+              </div>
+            </div>
             <button
               type="button"
               onClick={() => onNavigate('twin')}
-              className="inline-flex items-center gap-2 px-4 py-2.5 bg-[#0B1B36] text-white text-xs font-semibold rounded-xl hover:bg-[#162C54] transition-colors cursor-pointer"
+              className="inline-flex items-center gap-2 px-4 py-3 rounded-xl bg-gradient-to-r from-blue-600 to-cyan-500 text-white text-xs font-semibold hover:from-blue-500 hover:to-cyan-400 transition-all cursor-pointer whitespace-nowrap shadow-[0_0_24px_rgba(6,182,212,0.28)]"
             >
-              Open 3D Human Digital Twin
+              Open Complete 3D Twin
               <ArrowRight className="w-4 h-4" />
             </button>
-            <button
-              type="button"
-              onClick={() => onNavigate('input')}
-              className="inline-flex items-center gap-2 px-4 py-2.5 bg-slate-100 text-[#0B1B36] text-xs font-semibold rounded-xl hover:bg-slate-200 transition-colors cursor-pointer"
-            >
-              <Sliders className="w-3.5 h-3.5" />
-              Update Today’s Lifestyle
-            </button>
-            <button
-              type="button"
-              onClick={() => onNavigate('analysis')}
-              className="inline-flex items-center gap-2 px-4 py-2.5 bg-white border border-slate-200 text-[#0B1B36] text-xs font-semibold rounded-xl hover:bg-slate-50 transition-colors cursor-pointer"
-            >
-              <Sparkles className="w-3.5 h-3.5 text-[#C28A14]" />
-              Run AI Body Analysis
-            </button>
           </div>
-        </div>
+        </header>
 
-        <div className="lg:col-span-4 relative min-h-[190px] bg-slate-100">
-          <img
-            src={heroTwinImg}
-            alt="BODYVERSE Digital Twin Visualization"
-            className="w-full h-full object-cover"
-          />
-          <div className="absolute inset-0 bg-gradient-to-t from-[#0B1B36]/80 via-[#0B1B36]/20 to-transparent flex items-end p-5">
-            <div className="text-white">
-              <div className="text-[11px] font-medium text-blue-200">Active Twin Estimate</div>
-              <div className="font-display text-lg font-bold">
-                Activity Readiness {twinModel.activityScoreEstimate}%
+        {/* 2. HERO SECTION – HUMAN DIGITAL TWIN CENTERPIECE */}
+        <section className="rounded-2xl border border-cyan-400/20 bg-[#071024]/85 backdrop-blur-md p-5 md:p-6 space-y-5">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div>
+              <div className="text-xs font-medium text-cyan-300">
+                Interactive Anatomical Core
+              </div>
+              <h2 className="font-display text-lg md:text-xl font-bold text-white">
+                3D Human Digital Twin &amp; Six Interconnected Systems
+              </h2>
+            </div>
+            <div className="text-xs text-slate-400">
+              Click any system indicator or organ inside the 3D model to inspect connections
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-center">
+            {/* Left Wing: 3 Systems */}
+            <div className="xl:col-span-3 space-y-3 order-2 xl:order-1">
+              {LEFT_WING_SYSTEMS.map((sysId) => renderSystemIndicatorCard(sysId, 'left'))}
+            </div>
+
+            {/* Centerpiece: 3D Human Anatomical Model */}
+            <div className="xl:col-span-6 order-1 xl:order-2 space-y-3">
+              <div className="relative rounded-2xl p-2 border border-cyan-400/35 bg-[#091532] shadow-[0_0_45px_rgba(37,99,235,0.22)] overflow-hidden">
+                {/* Rotating subtle holographic orbital ring behind specimen viewport */}
+                <svg
+                  viewBox="0 0 400 400"
+                  className="pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-[460px] h-[460px] opacity-35 animate-orbit-slow"
+                  aria-hidden="true"
+                >
+                  <circle
+                    cx="200"
+                    cy="200"
+                    r="188"
+                    fill="none"
+                    stroke="rgba(56,189,248,0.55)"
+                    strokeWidth="1.2"
+                    strokeDasharray="10 12"
+                  />
+                </svg>
+                <div className="relative">
+                  <HumanDigitalTwin3D
+                    model={twinModel}
+                    selectedSystem={heroSelectedSystem}
+                    highlightedSystems={activeHeroHighlighted}
+                    activeConnectionLabel={
+                      activeHeroSystem
+                        ? activeHeroSystem.name
+                        : orbitLabel
+                    }
+                    onSelectSystem={handleSelectWingSystem}
+                    heightClass="h-[500px] md:h-[540px]"
+                  />
+                </div>
+              </div>
+
+              {/* Selected System Readout Bar below 3D Twin */}
+              <div className="rounded-xl border border-slate-700/80 bg-[#0A1633]/95 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                {activeHeroSystem ? (
+                  <>
+                    <div className="space-y-1 min-w-0">
+                      <div className="flex flex-wrap items-center gap-2 text-xs">
+                        <span className="font-display font-bold text-white">
+                          {activeHeroSystem.name}
+                        </span>
+                        <span className="text-slate-500">·</span>
+                        <span
+                          className="font-semibold"
+                          style={{ color: STATE_VISUALS[activeHeroSystem.state].hex }}
+                        >
+                          {activeHeroSystem.stateLabel} ({activeHeroSystem.estimatedAlignment}%)
+                        </span>
+                      </div>
+                      <p className="text-xs text-slate-300 leading-relaxed">
+                        {activeHeroSystem.internalResponse}
+                      </p>
+                      <div className="text-[11px] text-cyan-300">
+                        Connected systems:{' '}
+                        {activeHeroSystem.interconnectedSystems
+                          .map((id) => SYSTEM_META[id].shortLabel)
+                          .join(' · ')}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => onExploreSystem(activeHeroSystem.systemId)}
+                      className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold transition-colors shrink-0 cursor-pointer whitespace-nowrap"
+                    >
+                      Open in Full Twin
+                      <ArrowUpRight className="w-4 h-4" />
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <div className="space-y-1">
+                      <div className="text-xs font-semibold text-white">
+                        {orbitLabel
+                          ? `Orbit Sync: ${orbitLabel} (${activeHeroHighlighted.map((id) => SYSTEM_META[id].shortLabel).join(', ')})`
+                          : 'Whole-Body Digital Twin Active'}
+                      </div>
+                      <p className="text-xs text-slate-300">
+                        Select any of the six surrounding system nodes or drag inside the 3D viewport to explore internal anatomy.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => onNavigate('twin')}
+                      className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-cyan-400/30 text-cyan-200 text-xs font-semibold transition-colors shrink-0 cursor-pointer whitespace-nowrap"
+                    >
+                      Full Digital Twin Page
+                      <ArrowRight className="w-4 h-4" />
+                    </button>
+                  </>
+                )}
               </div>
             </div>
-          </div>
-        </div>
-      </section>
 
-      {/* B. Lifestyle Overview */}
-      <section className="space-y-3">
-        <div className="flex items-center justify-between">
-          <h2 className="font-display text-base font-bold text-[#0B1B36]">
-            Today’s Lifestyle Overview
-          </h2>
-          <button
-            type="button"
-            onClick={() => onNavigate('input')}
-            className="text-xs font-medium text-[#2563EB] hover:underline cursor-pointer"
-          >
-            Edit entries ({currentEntry.date})
-          </button>
-        </div>
-
-        <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3.5">
-          <div className="bg-white border border-slate-200 rounded-2xl p-4 space-y-1.5">
-            <div className="flex items-center justify-between text-xs text-slate-500">
-              <span>Nutrition</span>
-              <Utensils className="w-4 h-4 text-emerald-600" />
-            </div>
-            <div className="font-mono-tabular text-xl font-bold text-[#0B1B36]">
-              {currentEntry.nutritionQuality}/10
-            </div>
-            <div className="text-[11px] text-slate-500 capitalize truncate">
-              {currentEntry.eatingPattern.replace('_', ' ')}
+            {/* Right Wing: 3 Systems */}
+            <div className="xl:col-span-3 space-y-3 order-3">
+              {RIGHT_WING_SYSTEMS.map((sysId) => renderSystemIndicatorCard(sysId, 'right'))}
             </div>
           </div>
+        </section>
 
-          <div className="bg-white border border-slate-200 rounded-2xl p-4 space-y-1.5">
-            <div className="flex items-center justify-between text-xs text-slate-500">
-              <span>Physical Activity</span>
-              <Activity className="w-4 h-4 text-[#DC2626]" />
-            </div>
-            <div className="font-mono-tabular text-xl font-bold text-[#0B1B36]">
-              {currentEntry.activityDurationMin} min
-            </div>
-            <div className="text-[11px] text-slate-500 capitalize truncate">
-              {currentEntry.activityIntensity} · {currentEntry.activityType}
-            </div>
-          </div>
+        {/* 3. LIFESTYLE SIGNAL ORBIT */}
+        <LifestyleSignalOrbit
+          currentEntry={currentEntry}
+          twinModel={twinModel}
+          onHighlightSystems={handleOrbitHighlight}
+          onExploreSystem={onExploreSystem}
+        />
 
-          <div className="bg-white border border-slate-200 rounded-2xl p-4 space-y-1.5">
-            <div className="flex items-center justify-between text-xs text-slate-500">
-              <span>Sleep &amp; Recovery</span>
-              <Moon className="w-4 h-4 text-[#2563EB]" />
-            </div>
-            <div className="font-mono-tabular text-xl font-bold text-[#0B1B36]">
-              {currentEntry.sleepHours} hrs
-            </div>
-            <div className="text-[11px] text-slate-500 capitalize">
-              Quality {currentEntry.sleepQuality}/10 · {currentEntry.recoveryFeeling}
-            </div>
-          </div>
-
-          <div className="bg-white border border-slate-200 rounded-2xl p-4 space-y-1.5">
-            <div className="flex items-center justify-between text-xs text-slate-500">
-              <span>Hydration</span>
-              <Droplets className="w-4 h-4 text-sky-600" />
-            </div>
-            <div className="font-mono-tabular text-xl font-bold text-[#0B1B36]">
-              {currentEntry.waterLiters} L
-            </div>
-            <div className="text-[11px] text-slate-500">
-              {currentEntry.waterLiters >= 2 ? 'Steady hydration' : 'Below 2.0L target'}
-            </div>
-          </div>
-
-          <div className="bg-white border border-slate-200 rounded-2xl p-4 space-y-1.5">
-            <div className="flex items-center justify-between text-xs text-slate-500">
-              <span>Stress</span>
-              <Flame className="w-4 h-4 text-[#DC2626]" />
-            </div>
-            <div className="font-mono-tabular text-xl font-bold text-[#0B1B36]">
-              {currentEntry.stressLevel}/10
-            </div>
-            <div className="text-[11px] text-slate-500 capitalize">
-              {currentEntry.dailyPressure} pressure · {currentEntry.mood}
-            </div>
-          </div>
-
-          <div className="bg-white border border-slate-200 rounded-2xl p-4 space-y-1.5">
-            <div className="flex items-center justify-between text-xs text-slate-500">
-              <span>Mental Focus</span>
-              <Brain className="w-4 h-4 text-[#C28A14]" />
-            </div>
-            <div className="font-mono-tabular text-xl font-bold text-[#0B1B36]">
-              {currentEntry.mentalFocus}/10
-            </div>
-            <div className="text-[11px] text-slate-500">
-              {currentEntry.screenTimeHours}h screens · {currentEntry.concentrationBlocks} focus blocks
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* C. Body System Overview */}
-      <section className="space-y-3">
-        <div className="flex items-center justify-between">
-          <div>
-            <h2 className="font-display text-base font-bold text-[#0B1B36]">
-              Six Physiological Systems Overview
-            </h2>
-            <p className="text-xs text-slate-500">
-              Estimated lifestyle alignment indicators (not medical measurements). Select any system to inspect in 3D.
-            </p>
-          </div>
-        </div>
-
-        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-          {Object.values(twinModel.systems).map((sys) => {
-            const vis = STATE_VISUALS[sys.state];
-            return (
-              <div
-                key={sys.systemId}
-                className="bg-white border border-slate-200 rounded-2xl p-5 flex flex-col justify-between gap-4 hover:border-slate-300 transition-colors"
-              >
-                <div className="space-y-2.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <h3 className="font-display text-sm font-bold text-[#0B1B36]">{sys.name}</h3>
-                    <span
-                      className={`px-2.5 py-0.5 rounded-lg text-[11px] font-semibold border ${vis.bgClass} ${vis.textClass} ${vis.borderClass}`}
+        {/* 4. AI BODY INTELLIGENCE PANEL */}
+        <section className="rounded-2xl border border-violet-400/25 bg-[#081229]/85 backdrop-blur-md p-6 space-y-5">
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-slate-800 pb-5">
+            <div className="space-y-1.5">
+              <div className="flex items-center gap-3">
+                <div className="w-9 h-9 rounded-xl bg-violet-500/15 border border-violet-400/40 flex items-center justify-center text-violet-300">
+                  <Sparkles className="w-4 h-4" />
+                </div>
+                <div>
+                  <h2 className="font-display text-xl font-bold text-white tracking-tight">
+                    BODYVERSE INTELLIGENCE
+                  </h2>
+                  <div className="flex items-center gap-2 text-xs text-slate-300 mt-0.5">
+                    <svg
+                      viewBox="0 0 16 16"
+                      className={`w-3.5 h-3.5 shrink-0 ${
+                        analysisLoading || insightLoading ? 'animate-spin text-cyan-300' : 'animate-orbit-slow text-violet-300'
+                      }`}
+                      fill="none"
+                      aria-hidden="true"
                     >
-                      {sys.stateLabel}
+                      <circle cx="8" cy="8" r="6" stroke="currentColor" strokeWidth="1.5" strokeDasharray="10 6" />
+                      <circle cx="8" cy="8" r="2" fill="currentColor" />
+                    </svg>
+                    <span>
+                      {analysisLoading || insightLoading
+                        ? 'Gemini AI analyzing saved lifestyle patterns...'
+                        : analysis
+                          ? `Gemini Body Analysis active for ${currentEntry.date}`
+                          : 'Gemini physiological insight engine ready'}
                     </span>
                   </div>
-
-                  <p className="text-xs text-slate-600 leading-relaxed">{sys.internalResponse}</p>
-
-                  <div className="text-[11px] text-slate-500">
-                    <span className="font-semibold text-slate-700">Linked habits: </span>
-                    {sys.relevantFactors.join(' · ')}
-                  </div>
-                </div>
-
-                <div className="flex items-center justify-between pt-3 border-t border-slate-100">
-                  <span className="font-mono-tabular text-xs font-semibold text-[#0B1B36]">
-                    Est. Alignment {sys.estimatedAlignment}%
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => onExploreSystem(sys.systemId)}
-                    className="inline-flex items-center gap-1 text-xs font-semibold text-[#2563EB] hover:underline cursor-pointer"
-                  >
-                    Explore in 3D
-                    <ArrowRight className="w-3.5 h-3.5" />
-                  </button>
                 </div>
               </div>
-            );
-          })}
-        </div>
-      </section>
+            </div>
 
-      {/* D. AI Daily Insight + E. Weekly Lifestyle Trends */}
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-6">
-        <section className="xl:col-span-5 bg-white border border-slate-200 rounded-2xl p-6 flex flex-col justify-between gap-4">
-          <div className="space-y-3">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <Sparkles className="w-4 h-4 text-[#C28A14]" />
-                <h2 className="font-display text-base font-bold text-[#0B1B36]">
-                  AI Daily Insight
-                </h2>
-              </div>
+            <div className="flex flex-wrap items-center gap-2.5">
               <button
                 type="button"
                 disabled={insightLoading}
                 onClick={onRefreshInsight}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-[11px] font-semibold text-[#0B1B36] disabled:opacity-50 cursor-pointer"
+                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#0C1B3D] border border-cyan-400/35 text-xs font-semibold text-cyan-200 hover:bg-[#122654] disabled:opacity-50 cursor-pointer whitespace-nowrap"
               >
-                <RefreshCw className={`w-3 h-3 ${insightLoading ? 'animate-spin' : ''}`} />
-                {insightLoading ? 'Generating...' : 'Refresh Insight'}
+                <RefreshCw className={`w-3.5 h-3.5 ${insightLoading ? 'animate-spin' : ''}`} />
+                {insightLoading ? 'Refreshing...' : 'Daily Insight'}
+              </button>
+
+              <button
+                type="button"
+                disabled={analysisLoading}
+                onClick={onRunAnalysis}
+                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-gradient-to-r from-violet-600 to-blue-600 hover:from-violet-500 hover:to-blue-500 text-white text-xs font-semibold disabled:opacity-55 cursor-pointer whitespace-nowrap shadow-[0_0_24px_rgba(139,92,246,0.28)]"
+              >
+                <Sparkles className={`w-4 h-4 ${analysisLoading ? 'animate-spin' : ''}`} />
+                {analysisLoading ? 'Analyzing Body Systems...' : 'Generate Body Analysis'}
               </button>
             </div>
-
-            {insightError && (
-              <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700">
-                {insightError}
-              </div>
-            )}
-
-            {insightLoading && !dailyInsight ? (
-              <div className="space-y-2.5 py-2">
-                <div className="h-4 w-3/4 bg-slate-100 rounded animate-pulse" />
-                <div className="h-16 w-full bg-slate-100 rounded animate-pulse" />
-              </div>
-            ) : dailyInsight ? (
-              <div className="space-y-3">
-                <h3 className="text-sm font-bold text-[#0B1B36]">{dailyInsight.headline}</h3>
-                <p className="text-xs text-slate-600 leading-relaxed">{dailyInsight.explanation}</p>
-                <div className="bg-slate-50 border border-slate-100 rounded-xl p-3 text-xs">
-                  <span className="font-semibold text-[#2563EB]">Suggested Focus: </span>
-                  <span className="text-slate-700">{dailyInsight.focusHabit}</span>
-                </div>
-                <p className="text-[11px] text-slate-500">{dailyInsight.epistemicNote}</p>
-              </div>
-            ) : (
-              <div className="space-y-3">
-                <p className="text-xs text-slate-600 leading-relaxed">
-                  Click Refresh Insight to let Gemini synthesize how today’s{' '}
-                  <strong className="text-[#0B1B36]">{currentEntry.sleepHours}h sleep</strong>,{' '}
-                  <strong className="text-[#0B1B36]">{currentEntry.activityDurationMin}m movement</strong>, and{' '}
-                  <strong className="text-[#0B1B36]">stress ({currentEntry.stressLevel}/10)</strong> connect to your six body systems.
-                </p>
-                <button
-                  type="button"
-                  onClick={onRefreshInsight}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#2563EB] text-white text-xs font-semibold rounded-xl hover:bg-blue-700 cursor-pointer"
-                >
-                  <Sparkles className="w-3.5 h-3.5" />
-                  Generate AI Daily Insight
-                </button>
-              </div>
-            )}
           </div>
 
-          {/* F. Quick Actions */}
-          <div className="pt-4 border-t border-slate-100 space-y-2">
-            <div className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">
-              Quick Actions
+          {(analysisError || insightError) && (
+            <div className="rounded-xl border border-red-400/40 bg-red-950/40 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-red-200">
+              <div className="flex items-start gap-2.5">
+                <AlertCircle className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
+                <div>
+                  <div className="font-semibold">Unable to complete Gemini request</div>
+                  <p className="text-red-300 mt-0.5">{analysisError ?? insightError}</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={analysisError ? onRunAnalysis : onRefreshInsight}
+                className="px-3.5 py-2 rounded-lg bg-red-500/20 border border-red-400/40 text-xs font-semibold text-white hover:bg-red-500/30 shrink-0 cursor-pointer"
+              >
+                Retry Gemini Analysis
+              </button>
             </div>
-            <div className="grid grid-cols-2 gap-2">
+          )}
+
+          {analysisLoading && !analysis ? (
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4 py-2">
+              <div className="h-32 rounded-xl bg-slate-800/70 animate-pulse" />
+              <div className="h-32 rounded-xl bg-slate-800/70 animate-pulse" />
+              <div className="h-32 rounded-xl bg-slate-800/70 animate-pulse" />
+            </div>
+          ) : analysis ? (
+            <div className="space-y-5">
+              {/* Summary + Highlighted Connections */}
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+                <div className="lg:col-span-8 rounded-xl border border-slate-700/80 bg-[#0A1633] p-5 space-y-2.5">
+                  <div className="text-xs font-semibold text-cyan-300">
+                    Today’s Lifestyle Analysis
+                  </div>
+                  <h3 className="font-display text-lg font-bold text-white">
+                    {analysis.headline}
+                  </h3>
+                  <p className="text-xs text-slate-200 leading-relaxed">
+                    {analysis.summary}
+                  </p>
+                </div>
+
+                <div className="lg:col-span-4 rounded-xl border border-slate-700/80 bg-[#0A1633] p-5 space-y-3">
+                  <div className="text-xs font-semibold text-violet-300">
+                    Most Relevant Body System Connections
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    {(analysis.highlightedSystems ?? []).map((sysId) => (
+                      <button
+                        key={sysId}
+                        type="button"
+                        onClick={() => onExploreSystem(sysId)}
+                        className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#0F2147] border border-cyan-400/35 text-xs font-semibold text-white hover:border-cyan-300 cursor-pointer"
+                      >
+                        {SYSTEM_META[sysId]?.shortLabel ?? sysId}
+                        <ArrowUpRight className="w-3.5 h-3.5 text-cyan-300" />
+                      </button>
+                    ))}
+                  </div>
+                  <div className="text-[11px] text-slate-400">
+                    Click any linked system to inspect it in the 3D Human Digital Twin.
+                  </div>
+                </div>
+              </div>
+
+              {/* Positive Patterns, Attention Areas, Personalized Suggestions */}
+              <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+                <div className="rounded-xl border border-emerald-400/25 bg-emerald-950/20 p-4 space-y-3">
+                  <div className="flex items-center gap-2 text-xs font-bold text-emerald-300">
+                    <CheckCircle2 className="w-4 h-4" />
+                    Positive Lifestyle Patterns
+                  </div>
+                  <ul className="space-y-2 text-xs text-slate-200">
+                    {positiveObservations.length > 0 ? (
+                      positiveObservations.map((obs, idx) => (
+                        <li key={idx} className="leading-relaxed">
+                          <span className="font-semibold text-white">
+                            {SYSTEM_META[obs.relatedSystem]?.shortLabel ?? obs.relatedSystem}:
+                          </span>{' '}
+                          {obs.lifestyleObservation}
+                        </li>
+                      ))
+                    ) : (
+                      <li className="text-slate-400">
+                        Consistency in hydration and movement creates your baseline support.
+                      </li>
+                    )}
+                  </ul>
+                </div>
+
+                <div className="rounded-xl border border-red-400/25 bg-red-950/20 p-4 space-y-3">
+                  <div className="flex items-center gap-2 text-xs font-bold text-red-300">
+                    <AlertCircle className="w-4 h-4" />
+                    Areas Needing Attention
+                  </div>
+                  <ul className="space-y-2 text-xs text-slate-200">
+                    {attentionObservations.length > 0 ? (
+                      attentionObservations.map((obs, idx) => (
+                        <li key={idx} className="leading-relaxed">
+                          <span className="font-semibold text-white">
+                            {SYSTEM_META[obs.relatedSystem]?.shortLabel ?? obs.relatedSystem}:
+                          </span>{' '}
+                          {obs.lifestyleObservation}
+                        </li>
+                      ))
+                    ) : (
+                      <li className="text-slate-400">
+                        No acute straining patterns flagged in this saved entry.
+                      </li>
+                    )}
+                  </ul>
+                </div>
+
+                <div className="rounded-xl border border-amber-400/25 bg-amber-950/20 p-4 space-y-3">
+                  <div className="flex items-center gap-2 text-xs font-bold text-amber-300">
+                    <Brain className="w-4 h-4" />
+                    Personalized Suggestions
+                  </div>
+                  <ul className="space-y-2 text-xs text-slate-200">
+                    {(analysis.observations ?? []).slice(0, 4).map((obs, idx) => (
+                      <li key={idx} className="leading-relaxed">
+                        <span className="font-mono-tabular text-amber-300 mr-1.5">0{idx + 1}.</span>
+                        {obs.improvementSuggestion}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              </div>
+
+              <div className="flex items-start gap-2 text-[11px] text-slate-400 pt-1">
+                <ShieldAlert className="w-3.5 h-3.5 text-amber-400 shrink-0 mt-0.5" />
+                <span>{analysis.epistemicDisclaimer}</span>
+              </div>
+            </div>
+          ) : dailyInsight ? (
+            <div className="rounded-xl border border-slate-700/80 bg-[#0A1633] p-5 space-y-3">
+              <div className="text-xs font-semibold text-cyan-300">Gemini Daily Insight</div>
+              <h3 className="font-display text-lg font-bold text-white">{dailyInsight.headline}</h3>
+              <p className="text-xs text-slate-200 leading-relaxed">{dailyInsight.explanation}</p>
+              <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-800">
+                <div className="text-xs text-amber-300">
+                  <strong>Focus Habit:</strong> {dailyInsight.focusHabit}
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {(dailyInsight.highlightedSystems ?? []).map((sysId) => (
+                    <button
+                      key={sysId}
+                      type="button"
+                      onClick={() => onExploreSystem(sysId)}
+                      className="px-3 py-1.5 rounded-lg bg-cyan-500/15 border border-cyan-400/35 text-xs font-semibold text-cyan-200 hover:bg-cyan-500/25 cursor-pointer"
+                    >
+                      {SYSTEM_META[sysId]?.shortLabel ?? sysId}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <p className="text-[11px] text-slate-400">{dailyInsight.epistemicNote}</p>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-center">
+              <div className="lg:col-span-8 space-y-2">
+                <div className="text-sm font-semibold text-white">
+                  Ready to synthesize your {currentEntry.date} habits ({currentEntry.sleepHours}h sleep · {currentEntry.activityDurationMin}m movement · stress {currentEntry.stressLevel}/10)
+                </div>
+                <p className="text-xs text-slate-300 leading-relaxed">
+                  Click <strong className="text-white">Generate Body Analysis</strong> to run Gemini AI on your saved lifestyle profile and reveal positive patterns, straining habits, body-system links, and actionable recommendations.
+                </p>
+              </div>
+              <div className="lg:col-span-4 flex flex-wrap lg:justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={onRunAnalysis}
+                  className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold cursor-pointer"
+                >
+                  <Sparkles className="w-4 h-4" />
+                  Generate Body Analysis
+                </button>
+              </div>
+            </div>
+          )}
+        </section>
+
+        {/* 5. BODY SYSTEM STATUS – SIX DISTINCT CARDS */}
+        <section className="space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2">
+            <div>
+              <div className="text-xs font-medium text-cyan-300 mb-1">
+                Body System Status
+              </div>
+              <h2 className="font-display text-xl font-bold text-white tracking-tight">
+                Six Physiological System Monitors
+              </h2>
+            </div>
+            <span className="text-xs text-slate-400">
+              Educational lifestyle alignment estimates · Click any card to explore in 3D
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+            {Object.values(twinModel.systems).map((sys) => {
+              const vis = STATE_VISUALS[sys.state];
+              const glow = SYSTEM_GLOW_STYLES[sys.systemId];
+              const geminiObs = analysis?.observations?.find(
+                (o) => o.relatedSystem === sys.systemId
+              );
+
+              return (
+                <div
+                  key={sys.systemId}
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => onExploreSystem(sys.systemId)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      onExploreSystem(sys.systemId);
+                    }
+                  }}
+                  className={`group rounded-2xl border bg-[#081229]/85 backdrop-blur-md p-5 flex flex-col justify-between gap-4 transition-all duration-200 cursor-pointer border-slate-700/80 hover:border-cyan-400/55 hover:bg-[#0B1734]`}
+                >
+                  <div className="space-y-3">
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="flex items-center gap-3 min-w-0">
+                        <AnatomicalMiniIcon systemId={sys.systemId} className="w-11 h-11 shrink-0" />
+                        <div className="min-w-0">
+                          <h3 className="font-display text-base font-bold text-white truncate">
+                            {sys.name}
+                          </h3>
+                          <div className="text-[11px] font-semibold mt-0.5" style={{ color: vis.hex }}>
+                            {sys.stateLabel}
+                          </div>
+                        </div>
+                      </div>
+                      <div className="text-right shrink-0">
+                        <div className="font-mono-tabular text-lg font-bold text-white">
+                          {sys.estimatedAlignment}%
+                        </div>
+                        <div className="text-[10px] text-slate-400">Est. Alignment</div>
+                      </div>
+                    </div>
+
+                    {/* Relevant Lifestyle Information */}
+                    <div className="rounded-xl bg-[#0A1633] border border-slate-800 px-3 py-2 text-[11px] text-slate-300">
+                      <span className={`font-semibold ${glow.badgeText}`}>Lifestyle inputs: </span>
+                      {sys.relevantFactors.join(' · ')}
+                    </div>
+
+                    {/* Latest AI or Physiological Insight */}
+                    <div className="text-xs text-slate-200 leading-relaxed">
+                      <span className="font-semibold text-cyan-300">
+                        {geminiObs ? 'Gemini AI Insight: ' : 'System Insight: '}
+                      </span>
+                      {geminiObs ? geminiObs.possibleRelationship : sys.internalResponse}
+                    </div>
+                  </div>
+
+                  <div className="pt-3 border-t border-slate-800 flex items-center justify-between gap-2">
+                    <span className="text-[11px] text-slate-400">
+                      Links: {sys.interconnectedSystems.map((id) => SYSTEM_META[id].shortLabel).join(', ')}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onExploreSystem(sys.systemId);
+                      }}
+                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-cyan-500/15 border border-cyan-400/35 text-xs font-semibold text-cyan-200 group-hover:bg-cyan-500/25 transition-colors shrink-0 cursor-pointer"
+                    >
+                      Explore
+                      <ArrowRight className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+
+        {/* 6. LIFESTYLE TIMELINE – YOUR BODY THROUGH THE DAY */}
+        <LifestyleTimeline
+          currentEntry={currentEntry}
+          onExploreSystem={onExploreSystem}
+        />
+
+        {/* 7. BODY CONNECTION MAP */}
+        <BodyConnectionMap
+          currentEntry={currentEntry}
+          onExploreSystem={onExploreSystem}
+          onOpenFullConnections={() => onNavigate('connections')}
+        />
+
+        {/* 8. WEEKLY STORED HABIT CHARTS + QUICK ACTIONS */}
+        <div className="grid grid-cols-1 xl:grid-cols-12 gap-6">
+          {/* Stored / Demo Weekly Charts */}
+          <section className="xl:col-span-8 rounded-2xl border border-cyan-400/20 bg-[#081229]/80 backdrop-blur-md p-6 space-y-5">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div>
+                <div className="text-xs font-medium text-cyan-300 mb-1">
+                  7-Day Lifestyle Telemetry
+                </div>
+                <h2 className="font-display text-lg font-bold text-white">
+                  Weekly Habit &amp; Recovery Patterns
+                </h2>
+              </div>
+              <span className="text-[11px] text-slate-400">
+                Source: {hasAnyUserData ? 'Saved Entries & Baseline History' : 'Interactive Demo Profile'}
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+              <div>
+                <div className="text-xs font-semibold text-slate-200 mb-2">
+                  Sleep Hours vs. Stress Level
+                </div>
+                <div className="h-52 w-full">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <AreaChart data={weeklyChartData}>
+                      <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.14)" />
+                      <XAxis dataKey="day" tick={{ fontSize: 10, fill: '#94A3B8' }} />
+                      <YAxis domain={[0, 10]} tick={{ fontSize: 10, fill: '#94A3B8' }} />
+                      <Tooltip
+                        contentStyle={{
+                          backgroundColor: '#0A1633',
+                          borderColor: 'rgba(56,189,248,0.3)',
+                          borderRadius: '12px',
+                          fontSize: '12px',
+                          color: '#F8FAFC',
+                        }}
+                      />
+                      <Area
+                        type="monotone"
+                        dataKey="sleepHours"
+                        name="Sleep (hrs)"
+                        stroke="#38BDF8"
+                        fill="#38BDF8"
+                        fillOpacity={0.18}
+                        strokeWidth={2}
+                      />
+                      <Area
+                        type="monotone"
+                        dataKey="stressLevel"
+                        name="Stress (1-10)"
+                        stroke="#EF4444"
+                        fill="#EF4444"
+                        fillOpacity={0.14}
+                        strokeWidth={2}
+                      />
+                    </AreaChart>
+                  </ResponsiveContainer>
+                </div>
+              </div>
+
+              <div>
+                <div className="text-xs font-semibold text-slate-200 mb-2">
+                  Physical Activity (min) &amp; Nutrition (/10)
+                </div>
+                <div className="h-52 w-full">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <BarChart data={weeklyChartData}>
+                      <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.14)" />
+                      <XAxis dataKey="day" tick={{ fontSize: 10, fill: '#94A3B8' }} />
+                      <YAxis tick={{ fontSize: 10, fill: '#94A3B8' }} />
+                      <Tooltip
+                        contentStyle={{
+                          backgroundColor: '#0A1633',
+                          borderColor: 'rgba(56,189,248,0.3)',
+                          borderRadius: '12px',
+                          fontSize: '12px',
+                          color: '#F8FAFC',
+                        }}
+                      />
+                      <Bar
+                        dataKey="activityMin"
+                        name="Activity (min)"
+                        fill="#3B82F6"
+                        radius={[4, 4, 0, 0]}
+                      />
+                      <Bar
+                        dataKey="nutritionQuality"
+                        name="Nutrition (1-10)"
+                        fill="#F59E0B"
+                        radius={[4, 4, 0, 0]}
+                      />
+                    </BarChart>
+                  </ResponsiveContainer>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          {/* 8. QUICK ACTIONS */}
+          <section className="xl:col-span-4 rounded-2xl border border-cyan-400/20 bg-[#081229]/80 backdrop-blur-md p-6 flex flex-col justify-between gap-4">
+            <div className="space-y-1">
+              <div className="text-xs font-medium text-cyan-300">
+                Command Center Navigation
+              </div>
+              <h2 className="font-display text-lg font-bold text-white">
+                Quick Actions
+              </h2>
+              <p className="text-xs text-slate-300">
+                Jump directly into any BODYVERSE module with your live lifestyle state.
+              </p>
+            </div>
+
+            <div className="space-y-2.5">
               <button
                 type="button"
-                onClick={() => onNavigate('connections')}
-                className="flex items-center gap-2 px-3 py-2 rounded-xl border border-slate-200 text-xs font-medium text-[#0B1B36] hover:bg-slate-50 cursor-pointer"
+                onClick={() => onNavigate('input')}
+                className="w-full flex items-center justify-between px-4 py-3 rounded-xl bg-[#0C1B3D] border border-cyan-400/30 hover:border-cyan-300 text-xs font-semibold text-white transition-colors cursor-pointer"
               >
-                <GitBranch className="w-3.5 h-3.5 text-[#2563EB]" />
-                Body Connections
+                <span className="inline-flex items-center gap-2.5">
+                  <Sliders className="w-4 h-4 text-cyan-300" />
+                  Update Lifestyle
+                </span>
+                <ArrowRight className="w-4 h-4 text-slate-400" />
               </button>
+
               <button
                 type="button"
-                onClick={() => onNavigate('assistant')}
-                className="flex items-center gap-2 px-3 py-2 rounded-xl border border-slate-200 text-xs font-medium text-[#0B1B36] hover:bg-slate-50 cursor-pointer"
+                onClick={() => onNavigate('twin')}
+                className="w-full flex items-center justify-between px-4 py-3 rounded-xl bg-[#0C1B3D] border border-blue-400/30 hover:border-blue-300 text-xs font-semibold text-white transition-colors cursor-pointer"
               >
-                <MessageSquare className="w-3.5 h-3.5 text-[#C28A14]" />
-                Ask BODYVERSE AI
+                <span className="inline-flex items-center gap-2.5">
+                  <Activity className="w-4 h-4 text-blue-300" />
+                  Explore Digital Twin
+                </span>
+                <ArrowRight className="w-4 h-4 text-slate-400" />
               </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  onRunAnalysis();
+                  onNavigate('analysis');
+                }}
+                className="w-full flex items-center justify-between px-4 py-3 rounded-xl bg-[#0C1B3D] border border-violet-400/30 hover:border-violet-300 text-xs font-semibold text-white transition-colors cursor-pointer"
+              >
+                <span className="inline-flex items-center gap-2.5">
+                  <Sparkles className="w-4 h-4 text-violet-300" />
+                  Generate AI Analysis
+                </span>
+                <ArrowRight className="w-4 h-4 text-slate-400" />
+              </button>
+
               <button
                 type="button"
                 onClick={() => onNavigate('evolution')}
-                className="flex items-center gap-2 px-3 py-2 rounded-xl border border-slate-200 text-xs font-medium text-[#0B1B36] hover:bg-slate-50 cursor-pointer"
+                className="w-full flex items-center justify-between px-4 py-3 rounded-xl bg-[#0C1B3D] border border-amber-400/30 hover:border-amber-300 text-xs font-semibold text-white transition-colors cursor-pointer"
               >
-                <Activity className="w-3.5 h-3.5 text-emerald-600" />
-                Body Evolution
+                <span className="inline-flex items-center gap-2.5">
+                  <TrendingUp className="w-4 h-4 text-amber-300" />
+                  View Body Evolution
+                </span>
+                <ArrowRight className="w-4 h-4 text-slate-400" />
               </button>
+
               <button
                 type="button"
-                onClick={() => onNavigate('reports')}
-                className="flex items-center gap-2 px-3 py-2 rounded-xl border border-slate-200 text-xs font-medium text-[#0B1B36] hover:bg-slate-50 cursor-pointer"
+                onClick={() => onNavigate('assistant')}
+                className="w-full flex items-center justify-between px-4 py-3 rounded-xl bg-[#0C1B3D] border border-teal-400/30 hover:border-teal-300 text-xs font-semibold text-white transition-colors cursor-pointer"
               >
-                <FileText className="w-3.5 h-3.5 text-[#DC2626]" />
-                Weekly Report PDF
+                <span className="inline-flex items-center gap-2.5">
+                  <MessageSquare className="w-4 h-4 text-teal-300" />
+                  Ask BODYVERSE AI
+                </span>
+                <ArrowRight className="w-4 h-4 text-slate-400" />
               </button>
             </div>
-          </div>
-        </section>
 
-        {/* E. Weekly Lifestyle Trends */}
-        <section className="xl:col-span-7 bg-white border border-slate-200 rounded-2xl p-6 space-y-5">
-          <div>
-            <h2 className="font-display text-base font-bold text-[#0B1B36]">
-              Weekly Lifestyle Trends (Last 7 Days)
-            </h2>
-            <p className="text-xs text-slate-500">
-              Sleep duration, perceived stress, physical activity minutes, and nutrition quality patterns.
-            </p>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-            <div>
-              <div className="text-xs font-semibold text-[#0B1B36] mb-2">
-                Sleep Hours vs. Stress Level
-              </div>
-              <div className="h-52 w-full">
-                <ResponsiveContainer width="100%" height="100%">
-                  <AreaChart data={weeklyChartData}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" />
-                    <XAxis dataKey="day" tick={{ fontSize: 10, fill: '#64748B' }} />
-                    <YAxis domain={[0, 10]} tick={{ fontSize: 10, fill: '#64748B' }} />
-                    <Tooltip />
-                    <Area
-                      type="monotone"
-                      dataKey="sleepHours"
-                      name="Sleep (hrs)"
-                      stroke="#2563EB"
-                      fill="#2563EB"
-                      fillOpacity={0.14}
-                      strokeWidth={2}
-                    />
-                    <Area
-                      type="monotone"
-                      dataKey="stressLevel"
-                      name="Stress (1-10)"
-                      stroke="#DC2626"
-                      fill="#DC2626"
-                      fillOpacity={0.1}
-                      strokeWidth={2}
-                    />
-                  </AreaChart>
-                </ResponsiveContainer>
-              </div>
-            </div>
-
-            <div>
-              <div className="text-xs font-semibold text-[#0B1B36] mb-2">
-                Physical Activity (min) &amp; Nutrition (/10)
-              </div>
-              <div className="h-52 w-full">
-                <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={weeklyChartData}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" />
-                    <XAxis dataKey="day" tick={{ fontSize: 10, fill: '#64748B' }} />
-                    <YAxis tick={{ fontSize: 10, fill: '#64748B' }} />
-                    <Tooltip />
-                    <Bar
-                      dataKey="activityMin"
-                      name="Activity (min)"
-                      fill="#0B1B36"
-                      radius={[4, 4, 0, 0]}
-                    />
-                    <Bar
-                      dataKey="nutritionQuality"
-                      name="Nutrition (1-10)"
-                      fill="#C28A14"
-                      radius={[4, 4, 0, 0]}
-                    />
-                  </BarChart>
-                </ResponsiveContainer>
-              </div>
-            </div>
-          </div>
-        </section>
+            <button
+              type="button"
+              onClick={() => onNavigate('reports')}
+              className="w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border border-slate-700/80 text-xs font-medium text-slate-300 hover:text-white hover:border-slate-500 transition-colors cursor-pointer"
+            >
+              <FileText className="w-3.5 h-3.5 text-red-300" />
+              Export Weekly PDF Report
+            </button>
+          </section>
+        </div>
       </div>
     </div>
   );
