@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import {
   Activity,
   AlertCircle,
@@ -7,9 +7,10 @@ import {
   Brain,
   CheckCircle2,
   FileText,
-  GitBranch,
   MessageSquare,
+  Play,
   RefreshCw,
+  RotateCcw,
   ShieldAlert,
   Sliders,
   Sparkles,
@@ -29,8 +30,10 @@ import {
 import { HumanDigitalTwin3D } from '../components/HumanDigitalTwin3D';
 import { AnatomicalMiniIcon } from '../components/dashboard/AnatomicalMiniIcon';
 import { BodyConnectionMap } from '../components/dashboard/BodyConnectionMap';
+import { BodyTimeMachine } from '../components/dashboard/BodyTimeMachine';
 import { LifestyleSignalOrbit } from '../components/dashboard/LifestyleSignalOrbit';
 import { LifestyleTimeline } from '../components/dashboard/LifestyleTimeline';
+import { WhatIfBodySimulator } from '../components/dashboard/WhatIfBodySimulator';
 import { STATE_VISUALS, SYSTEM_META } from '../engine/physiologyEngine';
 import type {
   BodyAnalysisResponse,
@@ -54,6 +57,10 @@ interface DashboardPageProps {
   analysisLoading: boolean;
   analysisError: string | null;
   onRunAnalysis: () => void;
+  demoModeActive: boolean;
+  demoTriggerCount: number;
+  onStartDemoMode: () => void;
+  onResetDemoMode: () => void;
   onNavigate: (section: NavSection) => void;
   onExploreSystem: (systemId: BodySystemId) => void;
 }
@@ -110,12 +117,17 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
   analysisLoading,
   analysisError,
   onRunAnalysis,
+  demoModeActive,
+  demoTriggerCount,
+  onStartDemoMode,
+  onResetDemoMode,
   onNavigate,
   onExploreSystem,
 }) => {
   const [heroSelectedSystem, setHeroSelectedSystem] = useState<BodySystemId | null>(null);
   const [orbitHighlighted, setOrbitHighlighted] = useState<BodySystemId[]>([]);
   const [orbitLabel, setOrbitLabel] = useState<string | null>(null);
+  const [simulatedEntry, setSimulatedEntry] = useState<LifestyleEntry>(currentEntry);
 
   const formattedDate = new Date().toLocaleDateString('en-US', {
     weekday: 'long',
@@ -156,16 +168,34 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
     [analysis]
   );
 
-  const handleSelectWingSystem = (sysId: BodySystemId | null) => {
+  const handleSelectWingSystem = useCallback((sysId: BodySystemId | null) => {
     setOrbitHighlighted([]);
     setOrbitLabel(null);
     setHeroSelectedSystem((prev) => (prev === sysId ? null : sysId));
-  };
+  }, []);
 
-  const handleOrbitHighlight = (systems: BodySystemId[], label: string) => {
+  const handleOrbitHighlight = useCallback((systems: BodySystemId[], label: string) => {
     setHeroSelectedSystem(null);
     setOrbitHighlighted(systems);
     setOrbitLabel(label);
+  }, []);
+
+  const handleActivateDemo = () => {
+    setHeroSelectedSystem('cardiovascular');
+    setOrbitHighlighted([]);
+    setOrbitLabel(null);
+    onStartDemoMode();
+  };
+
+  const handleResetDemo = () => {
+    setHeroSelectedSystem(null);
+    setOrbitHighlighted([]);
+    setOrbitLabel(null);
+    onResetDemoMode();
+  };
+
+  const scrollToSection = (id: string) => {
+    document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
 
   const strainedCount = Object.values(twinModel.systems).filter((s) => s.state === 'strained').length;
@@ -264,22 +294,26 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
     >
       <div className="max-w-[1360px] mx-auto space-y-7">
         {/* Command Center Header */}
-        <header className="rounded-2xl border border-cyan-400/20 bg-[#081229]/85 backdrop-blur-md p-5 md:p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-5">
+        <header className="rounded-2xl border border-cyan-400/20 bg-[#081229]/85 backdrop-blur-md p-5 md:p-6 flex flex-col xl:flex-row xl:items-center justify-between gap-5">
           <div className="space-y-1.5">
             <div className="flex flex-wrap items-center gap-2 text-xs text-cyan-300 font-medium">
               <span>{formattedDate}</span>
               <span className="text-slate-500">·</span>
               <span>Human Digital Twin Command Center</span>
               <span className="text-slate-500">·</span>
-              <span className={isDemoData ? 'text-amber-300' : 'text-emerald-300'}>
-                {isDemoData ? 'Demo Profile Active' : 'Saved User Data'}
+              <span className={demoModeActive || isDemoData ? 'text-amber-300' : 'text-emerald-300'}>
+                {demoModeActive
+                  ? 'Judge Demo Profile Active'
+                  : isDemoData
+                    ? 'Demo Baseline Data'
+                    : 'Saved User Data'}
               </span>
             </div>
             <h1 className="font-display text-2xl md:text-3xl font-bold text-white tracking-tight">
               Welcome back, {userName}
             </h1>
             <p className="text-xs md:text-sm text-slate-300 max-w-2xl leading-relaxed">
-              Your Life. Your Body. Your Digital Twin. Today’s habits show{' '}
+              Not another fitness tracker — BODYVERSE explains the human body through your lifestyle. Today’s habits show{' '}
               <span className="font-mono-tabular font-semibold text-emerald-300">
                 {supportedCount} positive
               </span>{' '}
@@ -287,23 +321,44 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
               <span className="font-mono-tabular font-semibold text-red-300">
                 {strainedCount} attention-needed
               </span>{' '}
-              physiological patterns across six interconnected systems.
+              estimated patterns.
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-4 shrink-0">
-            <div className="rounded-xl border border-slate-700/80 bg-[#0B1633] px-4 py-2.5">
+          <div className="flex flex-wrap items-center gap-3 shrink-0">
+            <div className="rounded-xl border border-slate-700/80 bg-[#0B1633] px-3.5 py-2">
               <div className="text-[11px] text-slate-400">Est. Twin Alignment</div>
-              <div className="font-mono-tabular text-xl font-bold text-cyan-300">
+              <div className="font-mono-tabular text-lg font-bold text-cyan-300">
                 {twinModel.overallBalanceEstimate}%
               </div>
             </div>
-            <div className="rounded-xl border border-slate-700/80 bg-[#0B1633] px-4 py-2.5">
+            <div className="rounded-xl border border-slate-700/80 bg-[#0B1633] px-3.5 py-2">
               <div className="text-[11px] text-slate-400">Activity Readiness</div>
-              <div className="font-mono-tabular text-xl font-bold text-amber-300">
+              <div className="font-mono-tabular text-lg font-bold text-amber-300">
                 {twinModel.activityScoreEstimate}%
               </div>
             </div>
+
+            {!demoModeActive ? (
+              <button
+                type="button"
+                onClick={handleActivateDemo}
+                className="inline-flex items-center gap-2 px-4 py-3 rounded-xl bg-amber-500/20 border border-amber-400/50 text-amber-200 hover:bg-amber-500/30 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <Play className="w-3.5 h-3.5" />
+                DEMO MODE
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={handleResetDemo}
+                className="inline-flex items-center gap-2 px-4 py-3 rounded-xl bg-red-500/20 border border-red-400/50 text-red-200 hover:bg-red-500/30 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                RESET DEMO
+              </button>
+            )}
+
             <button
               type="button"
               onClick={() => onNavigate('twin')}
@@ -315,19 +370,62 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
           </div>
         </header>
 
-        {/* 2. HERO SECTION – HUMAN DIGITAL TWIN CENTERPIECE */}
-        <section className="rounded-2xl border border-cyan-400/20 bg-[#071024]/85 backdrop-blur-md p-5 md:p-6 space-y-5">
+        {/* Judge Demonstration Mode Walkthrough Strip */}
+        {demoModeActive && (
+          <div className="rounded-2xl border border-amber-400/40 bg-amber-950/25 backdrop-blur-md px-5 py-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+            <div className="space-y-1">
+              <div className="text-xs font-bold text-amber-300">
+                Judge Demonstration Mode Active · Sample Profile: Alex Rivera (45m Exercise, 5.5h Sleep, Stress 8/10, 2.1L Water)
+              </div>
+              <p className="text-xs text-slate-200">
+                Your saved data is untouched. Walk through each live feature below in 2–3 minutes or click RESET DEMO anytime.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              {[
+                { label: '1. 3D Body', target: 'living-3d-body' },
+                { label: '2. What-If Simulator', target: 'what-if-simulator' },
+                { label: '3. Connection Network', target: 'body-connection-network' },
+                { label: '4. AI Intelligence', target: 'ai-body-intelligence' },
+                { label: '5. Time Machine', target: 'body-time-machine' },
+                { label: '6. Live Replay', target: 'live-body-replay' },
+              ].map((step) => (
+                <button
+                  key={step.target}
+                  type="button"
+                  onClick={() => scrollToSection(step.target)}
+                  className="px-2.5 py-1.5 rounded-lg bg-[#0A1633] border border-amber-400/35 text-[11px] font-semibold text-amber-200 hover:border-amber-300 cursor-pointer whitespace-nowrap"
+                >
+                  {step.label}
+                </button>
+              ))}
+              <button
+                type="button"
+                onClick={handleResetDemo}
+                className="px-3 py-1.5 rounded-lg bg-red-500/20 border border-red-400/45 text-[11px] font-bold text-red-200 hover:bg-red-500/30 cursor-pointer whitespace-nowrap"
+              >
+                RESET DEMO
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* 1. LIVING 3D HUMAN BODY CENTERPIECE */}
+        <section
+          id="living-3d-body"
+          className="rounded-2xl border border-cyan-400/20 bg-[#071024]/85 backdrop-blur-md p-5 md:p-6 space-y-5"
+        >
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
             <div>
               <div className="text-xs font-medium text-cyan-300">
-                Interactive Anatomical Core
+                Living 3D Human Body
               </div>
               <h2 className="font-display text-lg md:text-xl font-bold text-white">
-                3D Human Digital Twin &amp; Six Interconnected Systems
+                3D Anatomical Twin &amp; Six Interconnected Systems
               </h2>
             </div>
             <div className="text-xs text-slate-400">
-              Click any system indicator or organ inside the 3D model to inspect connections
+              Rotate, zoom, or click any system indicator to inspect internal connections
             </div>
           </div>
 
@@ -340,7 +438,6 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
             {/* Centerpiece: 3D Human Anatomical Model */}
             <div className="xl:col-span-6 order-1 xl:order-2 space-y-3">
               <div className="relative rounded-2xl p-2 border border-cyan-400/35 bg-[#091532] shadow-[0_0_45px_rgba(37,99,235,0.22)] overflow-hidden">
-                {/* Rotating subtle holographic orbital ring behind specimen viewport */}
                 <svg
                   viewBox="0 0 400 400"
                   className="pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-[460px] h-[460px] opacity-35 animate-orbit-slow"
@@ -362,9 +459,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                     selectedSystem={heroSelectedSystem}
                     highlightedSystems={activeHeroHighlighted}
                     activeConnectionLabel={
-                      activeHeroSystem
-                        ? activeHeroSystem.name
-                        : orbitLabel
+                      activeHeroSystem ? activeHeroSystem.name : orbitLabel
                     }
                     onSelectSystem={handleSelectWingSystem}
                     heightClass="h-[500px] md:h-[540px]"
@@ -413,11 +508,11 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                     <div className="space-y-1">
                       <div className="text-xs font-semibold text-white">
                         {orbitLabel
-                          ? `Orbit Sync: ${orbitLabel} (${activeHeroHighlighted.map((id) => SYSTEM_META[id].shortLabel).join(', ')})`
+                          ? `Synced Highlight: ${orbitLabel} (${activeHeroHighlighted.map((id) => SYSTEM_META[id].shortLabel).join(', ')})`
                           : 'Whole-Body Digital Twin Active'}
                       </div>
                       <p className="text-xs text-slate-300">
-                        Select any of the six surrounding system nodes or drag inside the 3D viewport to explore internal anatomy.
+                        Click any of the six system indicators, drag inside the 3D viewport, or explore the What-If Simulator and Connection Network below.
                       </p>
                     </div>
                     <button
@@ -440,6 +535,16 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
           </div>
         </section>
 
+        {/* 2. WHAT-IF BODY SIMULATOR */}
+        <WhatIfBodySimulator
+          currentEntry={currentEntry}
+          currentModel={twinModel}
+          demoTriggerCount={demoTriggerCount}
+          onHighlightSystems={handleOrbitHighlight}
+          onExploreSystem={onExploreSystem}
+          onModifiedEntryChange={setSimulatedEntry}
+        />
+
         {/* 3. LIFESTYLE SIGNAL ORBIT */}
         <LifestyleSignalOrbit
           currentEntry={currentEntry}
@@ -448,8 +553,19 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
           onExploreSystem={onExploreSystem}
         />
 
-        {/* 4. AI BODY INTELLIGENCE PANEL */}
-        <section className="rounded-2xl border border-violet-400/25 bg-[#081229]/85 backdrop-blur-md p-6 space-y-5">
+        {/* 4. BODY CONNECTION NETWORK */}
+        <BodyConnectionMap
+          currentEntry={currentEntry}
+          onHighlightSystems={handleOrbitHighlight}
+          onExploreSystem={onExploreSystem}
+          onOpenFullConnections={() => onNavigate('connections')}
+        />
+
+        {/* 5. AI BODY INTELLIGENCE PANEL */}
+        <section
+          id="ai-body-intelligence"
+          className="rounded-2xl border border-violet-400/25 bg-[#081229]/85 backdrop-blur-md p-6 space-y-5"
+        >
           <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-slate-800 pb-5">
             <div className="space-y-1.5">
               <div className="flex items-center gap-3">
@@ -538,7 +654,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
                 <div className="lg:col-span-8 rounded-xl border border-slate-700/80 bg-[#0A1633] p-5 space-y-2.5">
                   <div className="text-xs font-semibold text-cyan-300">
-                    Today’s Lifestyle Analysis
+                    Personalized Physiological Analysis
                   </div>
                   <h3 className="font-display text-lg font-bold text-white">
                     {analysis.headline}
@@ -550,7 +666,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
 
                 <div className="lg:col-span-4 rounded-xl border border-slate-700/80 bg-[#0A1633] p-5 space-y-3">
                   <div className="text-xs font-semibold text-violet-300">
-                    Most Relevant Body System Connections
+                    Relevant Body Systems
                   </div>
                   <div className="flex flex-wrap gap-2">
                     {(analysis.highlightedSystems ?? []).map((sysId) => (
@@ -571,12 +687,12 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                 </div>
               </div>
 
-              {/* Positive Patterns, Attention Areas, Personalized Suggestions */}
+              {/* Positive Patterns, Negative Patterns, Recommendations */}
               <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
                 <div className="rounded-xl border border-emerald-400/25 bg-emerald-950/20 p-4 space-y-3">
                   <div className="flex items-center gap-2 text-xs font-bold text-emerald-300">
                     <CheckCircle2 className="w-4 h-4" />
-                    Positive Lifestyle Patterns
+                    Positive Patterns &amp; Responses
                   </div>
                   <ul className="space-y-2 text-xs text-slate-200">
                     {positiveObservations.length > 0 ? (
@@ -585,7 +701,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                           <span className="font-semibold text-white">
                             {SYSTEM_META[obs.relatedSystem]?.shortLabel ?? obs.relatedSystem}:
                           </span>{' '}
-                          {obs.lifestyleObservation}
+                          {obs.lifestyleObservation} — <span className="text-emerald-200">{obs.possibleRelationship}</span>
                         </li>
                       ))
                     ) : (
@@ -599,7 +715,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                 <div className="rounded-xl border border-red-400/25 bg-red-950/20 p-4 space-y-3">
                   <div className="flex items-center gap-2 text-xs font-bold text-red-300">
                     <AlertCircle className="w-4 h-4" />
-                    Areas Needing Attention
+                    Negative / Attention Patterns
                   </div>
                   <ul className="space-y-2 text-xs text-slate-200">
                     {attentionObservations.length > 0 ? (
@@ -608,7 +724,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                           <span className="font-semibold text-white">
                             {SYSTEM_META[obs.relatedSystem]?.shortLabel ?? obs.relatedSystem}:
                           </span>{' '}
-                          {obs.lifestyleObservation}
+                          {obs.lifestyleObservation} — <span className="text-red-200">{obs.possibleRelationship}</span>
                         </li>
                       ))
                     ) : (
@@ -622,7 +738,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                 <div className="rounded-xl border border-amber-400/25 bg-amber-950/20 p-4 space-y-3">
                   <div className="flex items-center gap-2 text-xs font-bold text-amber-300">
                     <Brain className="w-4 h-4" />
-                    Personalized Suggestions
+                    Personalized Recommendations
                   </div>
                   <ul className="space-y-2 text-xs text-slate-200">
                     {(analysis.observations ?? []).slice(0, 4).map((obs, idx) => (
@@ -635,9 +751,13 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                 </div>
               </div>
 
-              <div className="flex items-start gap-2 text-[11px] text-slate-400 pt-1">
-                <ShieldAlert className="w-3.5 h-3.5 text-amber-400 shrink-0 mt-0.5" />
-                <span>{analysis.epistemicDisclaimer}</span>
+              {/* Explicit Explanation of Uncertainty */}
+              <div className="rounded-xl border border-slate-700/80 bg-[#0A1633] p-4 flex items-start gap-3 text-xs text-slate-300">
+                <ShieldAlert className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+                <div>
+                  <span className="font-semibold text-white">Explanation of Uncertainty: </span>
+                  {analysis.epistemicDisclaimer} Because BODYVERSE analyzes self-reported lifestyle patterns without clinical biomarkers or biometric sensors, physiological links are expressed as possibilities rather than measurements or diagnoses.
+                </div>
               </div>
             </div>
           ) : dailyInsight ? (
@@ -671,7 +791,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                   Ready to synthesize your {currentEntry.date} habits ({currentEntry.sleepHours}h sleep · {currentEntry.activityDurationMin}m movement · stress {currentEntry.stressLevel}/10)
                 </div>
                 <p className="text-xs text-slate-300 leading-relaxed">
-                  Click <strong className="text-white">Generate Body Analysis</strong> to run Gemini AI on your saved lifestyle profile and reveal positive patterns, straining habits, body-system links, and actionable recommendations.
+                  Click <strong className="text-white">Generate Body Analysis</strong> to run Gemini AI on your saved lifestyle profile and reveal personalized observations, positive &amp; negative patterns, system connections, recommendations, and an explanation of uncertainty.
                 </p>
               </div>
               <div className="lg:col-span-4 flex flex-wrap lg:justify-end gap-2">
@@ -688,7 +808,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
           )}
         </section>
 
-        {/* 5. BODY SYSTEM STATUS – SIX DISTINCT CARDS */}
+        {/* 6. BODY SYSTEM STATUS – SIX DISTINCT CARDS */}
         <section className="space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2">
             <div>
@@ -724,7 +844,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                       onExploreSystem(sys.systemId);
                     }
                   }}
-                  className={`group rounded-2xl border bg-[#081229]/85 backdrop-blur-md p-5 flex flex-col justify-between gap-4 transition-all duration-200 cursor-pointer border-slate-700/80 hover:border-cyan-400/55 hover:bg-[#0B1734]`}
+                  className="group rounded-2xl border bg-[#081229]/85 backdrop-blur-md p-5 flex flex-col justify-between gap-4 transition-all duration-200 cursor-pointer border-slate-700/80 hover:border-cyan-400/55 hover:bg-[#0B1734]"
                 >
                   <div className="space-y-3">
                     <div className="flex items-start justify-between gap-3">
@@ -747,13 +867,11 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                       </div>
                     </div>
 
-                    {/* Relevant Lifestyle Information */}
                     <div className="rounded-xl bg-[#0A1633] border border-slate-800 px-3 py-2 text-[11px] text-slate-300">
                       <span className={`font-semibold ${glow.badgeText}`}>Lifestyle inputs: </span>
                       {sys.relevantFactors.join(' · ')}
                     </div>
 
-                    {/* Latest AI or Physiological Insight */}
                     <div className="text-xs text-slate-200 leading-relaxed">
                       <span className="font-semibold text-cyan-300">
                         {geminiObs ? 'Gemini AI Insight: ' : 'System Insight: '}
@@ -784,22 +902,25 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
           </div>
         </section>
 
-        {/* 6. LIFESTYLE TIMELINE – YOUR BODY THROUGH THE DAY */}
+        {/* 7. BODY TIME MACHINE */}
+        <BodyTimeMachine
+          entries={entries}
+          currentEntry={currentEntry}
+          currentModel={twinModel}
+          simulatedEntry={simulatedEntry}
+          onExploreSystem={onExploreSystem}
+          onOpenFullEvolution={() => onNavigate('evolution')}
+        />
+
+        {/* 8. LIVE BODY REPLAY – YOUR BODY THROUGH THE DAY */}
         <LifestyleTimeline
           currentEntry={currentEntry}
+          onHighlightSystems={handleOrbitHighlight}
           onExploreSystem={onExploreSystem}
         />
 
-        {/* 7. BODY CONNECTION MAP */}
-        <BodyConnectionMap
-          currentEntry={currentEntry}
-          onExploreSystem={onExploreSystem}
-          onOpenFullConnections={() => onNavigate('connections')}
-        />
-
-        {/* 8. WEEKLY STORED HABIT CHARTS + QUICK ACTIONS */}
+        {/* 9. WEEKLY STORED HABIT CHARTS + QUICK ACTIONS */}
         <div className="grid grid-cols-1 xl:grid-cols-12 gap-6">
-          {/* Stored / Demo Weekly Charts */}
           <section className="xl:col-span-8 rounded-2xl border border-cyan-400/20 bg-[#081229]/80 backdrop-blur-md p-6 space-y-5">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
               <div>
@@ -811,7 +932,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                 </h2>
               </div>
               <span className="text-[11px] text-slate-400">
-                Source: {hasAnyUserData ? 'Saved Entries & Baseline History' : 'Interactive Demo Profile'}
+                Source: {demoModeActive ? 'Judge Demo Profile' : hasAnyUserData ? 'Saved Entries & Baseline History' : 'Interactive Demo Profile'}
               </span>
             </div>
 
@@ -896,7 +1017,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
             </div>
           </section>
 
-          {/* 8. QUICK ACTIONS */}
+          {/* Quick Actions */}
           <section className="xl:col-span-4 rounded-2xl border border-cyan-400/20 bg-[#081229]/80 backdrop-blur-md p-6 flex flex-col justify-between gap-4">
             <div className="space-y-1">
               <div className="text-xs font-medium text-cyan-300">

@@ -425,6 +425,69 @@ async function startServer() {
     }
   });
 
+  // 6. What-If Body Simulator Scenario Comparison
+  app.post('/api/ai/compare-scenarios', async (req, res) => {
+    try {
+      const { currentEntry, modifiedEntry, currentModel, modifiedModel } = req.body ?? {};
+      if (!currentEntry || !modifiedEntry) {
+        return res.status(400).json({ error: 'Both currentEntry and modifiedEntry are required to compare scenarios.' });
+      }
+      const cacheKey = `compare:${JSON.stringify(currentEntry)}->${JSON.stringify(modifiedEntry)}`;
+      const cached = getCachedAiPayload(cacheKey);
+      if (cached) return res.json(cached);
+
+      const ai = getAiClient();
+      const prompt = [
+        'Compare two lifestyle scenarios inside the BODYVERSE What-If Body Simulator.',
+        'Explain how shifting from Current Scenario to Modified Scenario may change physiological demands across the six body systems (cardiovascular, respiratory, muscular, skeletal, digestive, nervous).',
+        'IMPORTANT: Explicitly treat all outcomes as educational estimates, not measured clinical changes. Include a clear uncertaintyNote explaining why individual responses vary.',
+        `Current Lifestyle Scenario: ${JSON.stringify(currentEntry)}`,
+        `Modified Lifestyle Scenario: ${JSON.stringify(modifiedEntry)}`,
+        `Current Estimated Twin Summary: ${JSON.stringify(currentModel ?? {})}`,
+        `Modified Estimated Twin Summary: ${JSON.stringify(modifiedModel ?? {})}`,
+      ].join('\n');
+
+      const response = await generateWithRetry(ai, {
+        contents: prompt,
+        config: {
+          systemInstruction: EPISTEMIC_SYSTEM_INSTRUCTION,
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              comparisonHeadline: { type: Type.STRING },
+              physiologicalSummary: { type: Type.STRING },
+              mostImpactedSystems: {
+                type: Type.ARRAY,
+                items: { type: Type.STRING },
+              },
+              systemShifts: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    systemId: { type: Type.STRING },
+                    estimatedDirection: { type: Type.STRING },
+                    explanation: { type: Type.STRING },
+                  },
+                },
+              },
+              practicalTakeaway: { type: Type.STRING },
+              uncertaintyNote: { type: Type.STRING },
+            },
+          },
+        },
+      });
+
+      const raw = (response.text ?? '{}').trim();
+      const parsed = JSON.parse(raw);
+      setCachedAiPayload(cacheKey, parsed);
+      return res.json(parsed);
+    } catch (err) {
+      return handleGeminiError(res, err);
+    }
+  });
+
   if (process.env.NODE_ENV !== 'production') {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({

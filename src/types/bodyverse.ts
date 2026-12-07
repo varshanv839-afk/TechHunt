@@ -163,3 +163,16 @@ export interface ChatTurn {
   content: string;
   createdAtIso: string;
 }
+
+export interface ScenarioCompareResponse {
+  comparisonHeadline: string;
+  physiologicalSummary: string;
+  mostImpactedSystems: BodySystemId[];
+  systemShifts: {
+    systemId: BodySystemId;
+    estimatedDirection: 'improved' | 'strained' | 'steady';
+    explanation: string;
+  }[];
+  practicalTakeaway: string;
+  uncertaintyNote: string;
+}

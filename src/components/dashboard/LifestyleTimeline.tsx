@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Activity,
   ArrowUpRight,
@@ -6,6 +6,9 @@ import {
   Droplets,
   Flame,
   Moon,
+  Pause,
+  Play,
+  RotateCcw,
   Utensils,
 } from 'lucide-react';
 import { STATE_VISUALS, SYSTEM_META } from '../../engine/physiologyEngine';
@@ -26,7 +29,7 @@ interface TimelinePhase {
 const TIMELINE_PHASES: TimelinePhase[] = [
   {
     id: 'morning-nutrition',
-    windowLabel: 'Morning · Fuel',
+    windowLabel: '07:30 · Fuel',
     title: 'Morning Nutrition',
     accent: '#2DD4BF',
     icon: Utensils,
@@ -38,7 +41,7 @@ const TIMELINE_PHASES: TimelinePhase[] = [
   },
   {
     id: 'physical-activity',
-    windowLabel: 'Midday · Movement',
+    windowLabel: '11:30 · Movement',
     title: 'Physical Activity',
     accent: '#F87171',
     icon: Activity,
@@ -50,7 +53,7 @@ const TIMELINE_PHASES: TimelinePhase[] = [
   },
   {
     id: 'hydration',
-    windowLabel: 'Throughout Day · Flow',
+    windowLabel: 'All Day · Flow',
     title: 'Hydration',
     accent: '#06B6D4',
     icon: Droplets,
@@ -62,7 +65,7 @@ const TIMELINE_PHASES: TimelinePhase[] = [
   },
   {
     id: 'mental-focus',
-    windowLabel: 'Afternoon · Cognition',
+    windowLabel: '14:30 · Cognition',
     title: 'Mental Focus',
     accent: '#FBBF24',
     icon: Brain,
@@ -74,7 +77,7 @@ const TIMELINE_PHASES: TimelinePhase[] = [
   },
   {
     id: 'stress-patterns',
-    windowLabel: 'Evening · Arousal',
+    windowLabel: '18:00 · Arousal',
     title: 'Stress Patterns',
     accent: '#A78BFA',
     icon: Flame,
@@ -86,7 +89,7 @@ const TIMELINE_PHASES: TimelinePhase[] = [
   },
   {
     id: 'sleep-recovery',
-    windowLabel: 'Night · Reset',
+    windowLabel: '22:30 · Reset',
     title: 'Sleep & Recovery',
     accent: '#38BDF8',
     icon: Moon,
@@ -100,35 +103,91 @@ const TIMELINE_PHASES: TimelinePhase[] = [
 
 interface LifestyleTimelineProps {
   currentEntry: LifestyleEntry;
+  onHighlightSystems: (systems: BodySystemId[], label: string) => void;
   onExploreSystem: (systemId: BodySystemId) => void;
 }
 
 export const LifestyleTimeline: React.FC<LifestyleTimelineProps> = ({
   currentEntry,
+  onHighlightSystems,
   onExploreSystem,
 }) => {
-  const [selectedId, setSelectedId] = useState<string>(TIMELINE_PHASES[0].id);
+  const [selectedIdx, setSelectedIdx] = useState<number>(0);
+  const [isPlaying, setIsPlaying] = useState<boolean>(false);
 
-  const activePhase = TIMELINE_PHASES.find((p) => p.id === selectedId) ?? TIMELINE_PHASES[0];
+  const activePhase = TIMELINE_PHASES[selectedIdx] ?? TIMELINE_PHASES[0];
   const activeTone = STATE_VISUALS[activePhase.getTone(currentEntry)];
 
+  useEffect(() => {
+    if (!isPlaying) return;
+    const timer = window.setInterval(() => {
+      setSelectedIdx((prev) => {
+        const next = (prev + 1) % TIMELINE_PHASES.length;
+        const phase = TIMELINE_PHASES[next];
+        onHighlightSystems(phase.linkedSystems, `Replay: ${phase.title}`);
+        return next;
+      });
+    }, 2800);
+    return () => window.clearInterval(timer);
+  }, [isPlaying, onHighlightSystems]);
+
+  const handleSelectPhase = (idx: number) => {
+    setIsPlaying(false);
+    setSelectedIdx(idx);
+    const phase = TIMELINE_PHASES[idx];
+    onHighlightSystems(phase.linkedSystems, `Replay: ${phase.title}`);
+  };
+
+  const toggleReplay = () => {
+    const nextPlay = !isPlaying;
+    setIsPlaying(nextPlay);
+    if (nextPlay) {
+      const phase = TIMELINE_PHASES[selectedIdx];
+      onHighlightSystems(phase.linkedSystems, `Replay: ${phase.title}`);
+    }
+  };
+
   return (
-    <section className="rounded-2xl border border-cyan-400/20 bg-[#081229]/80 backdrop-blur-md p-6 space-y-5">
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2">
+    <section
+      id="live-body-replay"
+      className="rounded-2xl border border-cyan-400/20 bg-[#081229]/85 backdrop-blur-md p-6 space-y-5"
+    >
+      <div className="flex flex-col md:flex-row md:items-end justify-between gap-3">
         <div>
           <div className="text-xs font-medium text-cyan-300 mb-1">
-            Chronological Habit Flow
+            Live Body Replay · {currentEntry.date}
           </div>
           <h2 className="font-display text-xl font-bold text-white tracking-tight">
             YOUR BODY THROUGH THE DAY
           </h2>
           <p className="text-xs text-slate-300 mt-0.5">
-            Click any stage of your day to inspect its possible physiological connection across your body systems.
+            Play the chronological replay or select any daily stage to highlight responsive systems on the 3D Living Human Body.
           </p>
         </div>
-        <span className="text-xs font-mono-tabular text-slate-400">
-          {currentEntry.date}
-        </span>
+
+        <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={toggleReplay}
+            className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+              isPlaying
+                ? 'bg-amber-500/20 border border-amber-400/50 text-amber-200'
+                : 'bg-cyan-500/20 border border-cyan-400/45 text-cyan-200 hover:bg-cyan-500/30'
+            }`}
+          >
+            {isPlaying ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
+            {isPlaying ? 'Pause Replay' : 'Play Daily Replay'}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => handleSelectPhase(0)}
+            title="Restart replay at morning"
+            className="p-2 rounded-xl bg-[#0A1633] border border-slate-700 text-slate-300 hover:text-white cursor-pointer"
+          >
+            <RotateCcw className="w-3.5 h-3.5" />
+          </button>
+        </div>
       </div>
 
       {/* Horizontal Timeline Track */}
@@ -142,7 +201,7 @@ export const LifestyleTimeline: React.FC<LifestyleTimelineProps> = ({
           <div className="grid grid-cols-6 gap-3 relative">
             {TIMELINE_PHASES.map((phase, index) => {
               const Icon = phase.icon;
-              const isSelected = phase.id === activePhase.id;
+              const isSelected = index === selectedIdx;
               const tone = phase.getTone(currentEntry);
               const toneVis = STATE_VISUALS[tone];
 
@@ -150,10 +209,10 @@ export const LifestyleTimeline: React.FC<LifestyleTimelineProps> = ({
                 <button
                   key={phase.id}
                   type="button"
-                  onClick={() => setSelectedId(phase.id)}
+                  onClick={() => handleSelectPhase(index)}
                   className={`group flex flex-col items-start text-left rounded-xl border p-3.5 transition-all cursor-pointer ${
                     isSelected
-                      ? 'bg-[#0F2147] border-cyan-300 shadow-[0_0_20px_rgba(56,189,248,0.22)]'
+                      ? 'bg-[#0F2147] border-cyan-300 shadow-[0_0_20px_rgba(56,189,248,0.25)]'
                       : 'bg-[#0A1530]/90 border-slate-700/80 hover:border-cyan-400/50'
                   }`}
                 >

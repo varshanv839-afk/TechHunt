@@ -103,18 +103,28 @@ export default function App() {
   const [analysisLoading, setAnalysisLoading] = useState(false);
   const [analysisError, setAnalysisError] = useState<string | null>(null);
 
+  // Judge Demo Mode state (non-destructive overlay on saved user data)
+  const [demoModeActive, setDemoModeActive] = useState(false);
+  const [demoEntries, setDemoEntries] = useState<LifestyleEntry[] | null>(null);
+  const [demoTriggerCount, setDemoTriggerCount] = useState(0);
+
   // BODYVERSE AI Chat state
   const [chatMessages, setChatMessages] = useState<ChatTurn[]>([]);
   const [chatSending, setChatSending] = useState(false);
   const [chatError, setChatError] = useState<string | null>(null);
 
+  const activeEntries = useMemo(
+    () => (demoModeActive && demoEntries ? demoEntries : entries),
+    [demoModeActive, demoEntries, entries]
+  );
+
   const currentEntry = useMemo(() => {
     return (
-      entries.find((e) => e.date === activeDate) ??
-      entries[0] ??
+      activeEntries.find((e) => e.date === activeDate) ??
+      activeEntries[0] ??
       createDefaultEntry(activeDate)
     );
-  }, [entries, activeDate]);
+  }, [activeEntries, activeDate]);
 
   const twinModel = useMemo(
     () => evaluateTwinModel(currentEntry),
@@ -159,6 +169,16 @@ export default function App() {
   const handleSaveEntry = async (updated: LifestyleEntry) => {
     setSavingEntry(true);
     try {
+      if (demoModeActive && demoEntries) {
+        const nextDemo = [
+          updated,
+          ...demoEntries.filter((e) => e.date !== updated.date),
+        ].sort((a, b) => b.date.localeCompare(a.date));
+        setDemoEntries(nextDemo);
+        setActiveDate(updated.date);
+        return;
+      }
+
       const nextEntries = [
         updated,
         ...entries.filter((e) => e.date !== updated.date),
@@ -178,8 +198,16 @@ export default function App() {
     const updated: LifestyleEntry = {
       ...currentEntry,
       ...patch,
-      dataSource: 'user_entered',
+      dataSource: demoModeActive ? 'sample_demo' : 'user_entered',
     };
+    if (demoModeActive && demoEntries) {
+      const nextDemo = [
+        updated,
+        ...demoEntries.filter((e) => e.date !== updated.date),
+      ].sort((a, b) => b.date.localeCompare(a.date));
+      setDemoEntries(nextDemo);
+      return;
+    }
     const nextEntries = [
       updated,
       ...entries.filter((e) => e.date !== updated.date),
@@ -196,7 +224,7 @@ export default function App() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           currentEntry,
-          recentEntries: entries.slice(0, 7),
+          recentEntries: activeEntries.slice(0, 7),
           twinModel,
         }),
       });
@@ -210,7 +238,12 @@ export default function App() {
     }
   };
 
-  const runBodyAnalysis = async () => {
+  const runBodyAnalysisFor = async (
+    targetEntry: LifestyleEntry,
+    targetHistory: LifestyleEntry[],
+    targetModel: ReturnType<typeof evaluateTwinModel>,
+    skipPersist = false
+  ) => {
     setAnalysisLoading(true);
     setAnalysisError(null);
     try {
@@ -218,9 +251,9 @@ export default function App() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          currentEntry,
-          recentEntries: entries.slice(0, 7),
-          twinModel,
+          currentEntry: targetEntry,
+          recentEntries: targetHistory.slice(0, 7),
+          twinModel: targetModel,
         }),
       });
       const data = await resp.json();
@@ -228,10 +261,10 @@ export default function App() {
       const parsed = data as BodyAnalysisResponse;
       setAnalysis(parsed);
 
-      if (user) {
+      if (user && !skipPersist) {
         await persistAiAnalysisSummary(
           user.uid,
-          currentEntry.date,
+          targetEntry.date,
           parsed.headline,
           parsed.summary,
           (parsed.observations ?? []).map((o) => `${o.patternType}: ${o.lifestyleObservation}`),
@@ -244,6 +277,59 @@ export default function App() {
     } finally {
       setAnalysisLoading(false);
     }
+  };
+
+  const runBodyAnalysis = async () => {
+    await runBodyAnalysisFor(currentEntry, activeEntries, twinModel, demoModeActive);
+  };
+
+  const startJudgeDemoMode = () => {
+    const sampleHistory = createSampleHistory(30);
+    const todayIso = sampleHistory[0]?.date ?? getTodayIso();
+    const demoToday: LifestyleEntry = {
+      ...sampleHistory[0],
+      id: todayIso,
+      userId: 'judge_demo',
+      date: todayIso,
+      mealsConsumed: 'Oatmeal with chia & berries, grilled salmon quinoa bowl, afternoon espresso, stir-fry greens',
+      foodCategories: ['Whole Grains', 'Leafy Vegetables', 'Lean Protein', 'Healthy Fats'],
+      nutritionQuality: 7,
+      eatingPattern: 'regular_balanced',
+      activityType: 'Strength Training & Tempo Walk',
+      activityDurationMin: 45,
+      activityIntensity: 'moderate',
+      physicalExertion: 7,
+      sleepHours: 5.5,
+      sleepQuality: 5,
+      recoveryFeeling: 'fragmented',
+      stressLevel: 8,
+      mood: 'Focused under deadline pressure',
+      dailyPressure: 'high',
+      mentalFocus: 7,
+      screenTimeHours: 8.5,
+      concentrationBlocks: 5,
+      waterLiters: 2.1,
+      notes: 'Judge Demo Profile: realistic sprint day pairing 45m movement and balanced meals with short 5.5h sleep and high pressure.',
+      dataSource: 'sample_demo',
+    };
+    const nextDemoList = [demoToday, ...sampleHistory.slice(1)];
+    setDemoEntries(nextDemoList);
+    setDemoModeActive(true);
+    setActiveDate(todayIso);
+    setDemoTriggerCount((c) => c + 1);
+    const demoModel = evaluateTwinModel(demoToday);
+    void runBodyAnalysisFor(demoToday, nextDemoList, demoModel, true);
+  };
+
+  const resetJudgeDemoMode = () => {
+    setDemoModeActive(false);
+    setDemoEntries(null);
+    setSelectedSystem(null);
+    setActiveDate(entries[0]?.date ?? getTodayIso());
+    setAnalysis(null);
+    setAnalysisError(null);
+    setDailyInsight(null);
+    setInsightError(null);
   };
 
   const handleSendChat = async (text: string) => {
@@ -259,7 +345,7 @@ export default function App() {
     const nextHistory = isRetrySameUserTurn ? chatMessages : [...chatMessages, userTurn];
     if (!isRetrySameUserTurn) {
       setChatMessages(nextHistory);
-      if (user) {
+      if (user && !demoModeActive) {
         persistChatTurn(user.uid, 'user', text).catch((err) =>
           console.error('Failed to persist user chat message:', err)
         );
@@ -276,7 +362,7 @@ export default function App() {
           message: text,
           history: nextHistory,
           currentEntry,
-          recentEntries: entries.slice(0, 7),
+          recentEntries: activeEntries.slice(0, 7),
         }),
       });
       const data = await resp.json();
@@ -291,7 +377,7 @@ export default function App() {
       };
       setChatMessages((prev) => [...prev, aiTurn]);
 
-      if (user) {
+      if (user && !demoModeActive) {
         persistChatTurn(user.uid, 'assistant', replyText).catch((err) =>
           console.error('Failed to persist assistant chat message:', err)
         );
@@ -324,7 +410,9 @@ export default function App() {
     setMobileMenuOpen(false);
   };
 
-  const displayName = user?.displayName?.split(' ')[0] || 'Explorer';
+  const displayName = demoModeActive
+    ? 'Alex Rivera'
+    : user?.displayName?.split(' ')[0] || 'Explorer';
   const activeNavMeta = NAV_ITEMS.find((n) => n.id === activeSection) ?? NAV_ITEMS[0];
 
   const SidebarContent = (
@@ -489,7 +577,7 @@ export default function App() {
               <DashboardPage
                 userName={displayName}
                 currentEntry={currentEntry}
-                entries={entries}
+                entries={activeEntries}
                 twinModel={twinModel}
                 dailyInsight={dailyInsight}
                 insightLoading={insightLoading}
@@ -499,6 +587,10 @@ export default function App() {
                 analysisLoading={analysisLoading}
                 analysisError={analysisError}
                 onRunAnalysis={runBodyAnalysis}
+                demoModeActive={demoModeActive}
+                demoTriggerCount={demoTriggerCount}
+                onStartDemoMode={startJudgeDemoMode}
+                onResetDemoMode={resetJudgeDemoMode}
                 onNavigate={navigate}
                 onExploreSystem={exploreSystemIn3D}
               />
@@ -518,7 +610,7 @@ export default function App() {
             {activeSection === 'input' && (
               <LifestyleInputPage
                 currentEntry={currentEntry}
-                entries={entries}
+                entries={activeEntries}
                 saving={savingEntry}
                 onSaveEntry={handleSaveEntry}
                 onSelectDateToEdit={setActiveDate}
@@ -548,7 +640,7 @@ export default function App() {
 
             {activeSection === 'evolution' && (
               <BodyEvolutionPage
-                entries={entries}
+                entries={activeEntries}
                 currentEntry={currentEntry}
                 currentModel={twinModel}
               />
@@ -557,7 +649,7 @@ export default function App() {
             {activeSection === 'assistant' && (
               <BodyverseAiPage
                 currentEntry={currentEntry}
-                entries={entries}
+                entries={activeEntries}
                 messages={chatMessages}
                 onSendMessage={handleSendChat}
                 sending={chatSending}
@@ -568,7 +660,7 @@ export default function App() {
             {activeSection === 'reports' && (
               <ReportsPage
                 userName={displayName}
-                entries={entries}
+                entries={activeEntries}
                 twinModel={twinModel}
               />
             )}

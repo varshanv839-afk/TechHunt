@@ -3,102 +3,128 @@ import { ArrowRight, GitBranch } from 'lucide-react';
 import { STATE_VISUALS, SYSTEM_META } from '../../engine/physiologyEngine';
 import type { BodySystemId, LifestyleEntry, SystemState } from '../../types/bodyverse';
 
-interface ConnectionPathway {
+interface NetworkActivity {
   id: string;
   label: string;
-  nodes: [string, string, string];
-  primarySystem: BodySystemId;
-  secondarySystem?: BodySystemId;
+  connectedSystems: BodySystemId[];
   accent: string;
+  getMetric: (e: LifestyleEntry) => string;
   getTone: (e: LifestyleEntry) => SystemState;
-  getDetail: (e: LifestyleEntry) => string;
+  getRelationship: (e: LifestyleEntry) => string;
 }
 
-const PATHWAYS: ConnectionPathway[] = [
+const NETWORK_ACTIVITIES: NetworkActivity[] = [
   {
-    id: 'exercise-muscular-cardio',
-    label: 'Exercise',
-    nodes: ['Exercise', 'Muscular System', 'Cardiovascular System'],
-    primarySystem: 'muscular',
-    secondarySystem: 'cardiovascular',
+    id: 'exercise',
+    label: 'Exercise & Movement',
+    connectedSystems: ['muscular', 'cardiovascular', 'respiratory'],
     accent: '#F87171',
+    getMetric: (e) => `${e.activityDurationMin} min · ${e.activityIntensity}`,
     getTone: (e) => (e.activityDurationMin >= 30 ? 'supported' : e.activityDurationMin >= 15 ? 'balanced' : 'strained'),
-    getDetail: (e) =>
-      `${e.activityDurationMin} minutes of ${e.activityType.toLowerCase()} recruits active muscle fibers, driving higher oxygen demand that trains cardiovascular circulation efficiency.`,
+    getRelationship: (e) =>
+      `${e.activityDurationMin} minutes of ${e.activityType.toLowerCase()} engages active muscular fibers, increasing oxygen demand so the heart and lungs elevate circulation and ventilation in tandem.`,
   },
   {
-    id: 'sleep-nervous-recovery',
-    label: 'Sleep',
-    nodes: ['Sleep', 'Nervous System', 'Recovery'],
-    primarySystem: 'nervous',
-    secondarySystem: 'muscular',
+    id: 'sleep',
+    label: 'Sleep & Recovery',
+    connectedSystems: ['nervous', 'muscular', 'cardiovascular'],
     accent: '#38BDF8',
+    getMetric: (e) => `${e.sleepHours} hrs · ${e.recoveryFeeling}`,
     getTone: (e) => (e.sleepHours >= 7 && e.sleepQuality >= 7 ? 'supported' : e.sleepHours >= 6 ? 'balanced' : 'strained'),
-    getDetail: (e) =>
-      `${e.sleepHours}h sleep (${e.recoveryFeeling}) shifts autonomic nervous tone toward calm parasympathetic balance, unlocking overnight muscular and cognitive restoration.`,
+    getRelationship: (e) =>
+      `${e.sleepHours}h of ${e.recoveryFeeling} sleep shifts the nervous system toward calm parasympathetic recovery, enabling overnight muscular repair and steady resting vascular tone.`,
   },
   {
-    id: 'nutrition-digestive-processing',
-    label: 'Nutrition',
-    nodes: ['Nutrition', 'Digestive System', 'Nutrient Processing'],
-    primarySystem: 'digestive',
-    secondarySystem: 'muscular',
+    id: 'nutrition',
+    label: 'Nutrition & Meals',
+    connectedSystems: ['digestive', 'muscular', 'skeletal'],
     accent: '#2DD4BF',
+    getMetric: (e) => `${e.nutritionQuality}/10 · ${e.eatingPattern.replace('_', ' ')}`,
     getTone: (e) => (e.nutritionQuality >= 7 ? 'supported' : e.nutritionQuality >= 5 ? 'balanced' : 'strained'),
-    getDetail: (e) =>
-      `Nutrition quality ${e.nutritionQuality}/10 (${e.eatingPattern.replace('_', ' ')}) shapes digestive enzyme workload and steady nutrient absorption for sustained energy.`,
+    getRelationship: (e) =>
+      `Nutrition quality (${e.nutritionQuality}/10) guides digestive processing and micronutrient delivery that fuel muscular energy and bone/tissue structural maintenance.`,
   },
   {
-    id: 'stress-nervous-vascular',
-    label: 'Stress',
-    nodes: ['Stress Load', 'Nervous System', 'Cardiovascular & Gut'],
-    primarySystem: 'nervous',
-    secondarySystem: 'cardiovascular',
+    id: 'stress',
+    label: 'Stress & Pressure',
+    connectedSystems: ['nervous', 'cardiovascular', 'digestive'],
     accent: '#A78BFA',
+    getMetric: (e) => `Stress ${e.stressLevel}/10 · ${e.dailyPressure}`,
     getTone: (e) => (e.stressLevel <= 4 ? 'supported' : e.stressLevel <= 6 ? 'balanced' : 'strained'),
-    getDetail: (e) =>
-      `Stress at ${e.stressLevel}/10 (${e.dailyPressure} pressure) triggers sympathetic alertness, increasing vascular demand and slowing calm digestive motility.`,
+    getRelationship: (e) =>
+      `Stress at ${e.stressLevel}/10 activates sympathetic nervous alertness, increasing cardiovascular vascular demand while slowing calm digestive motility along the gut-brain axis.`,
   },
   {
-    id: 'hydration-respiratory-flow',
-    label: 'Hydration',
-    nodes: ['Hydration', 'Respiratory & Digestive', 'Cellular Flow'],
-    primarySystem: 'respiratory',
-    secondarySystem: 'digestive',
+    id: 'hydration',
+    label: 'Hydration Intake',
+    connectedSystems: ['cardiovascular', 'respiratory', 'digestive'],
     accent: '#06B6D4',
+    getMetric: (e) => `${e.waterLiters} L water`,
     getTone: (e) => (e.waterLiters >= 2.0 ? 'supported' : e.waterLiters >= 1.5 ? 'balanced' : 'strained'),
-    getDetail: (e) =>
-      `${e.waterLiters} L daily water supports mucosal hydration in the respiratory tract, plasma volume in circulation, and smooth digestive transit.`,
+    getRelationship: (e) =>
+      `${e.waterLiters} L of daily water supports circulatory blood plasma fluidity, keeps respiratory airways hydrated, and promotes smooth digestive transit.`,
   },
+  {
+    id: 'cognition',
+    label: 'Screen & Focus Habits',
+    connectedSystems: ['nervous', 'skeletal'],
+    accent: '#FBBF24',
+    getMetric: (e) => `Focus ${e.mentalFocus}/10 · ${e.screenTimeHours}h screens`,
+    getTone: (e) => (e.mentalFocus >= 7 && e.screenTimeHours <= 7 ? 'supported' : e.mentalFocus >= 5 ? 'balanced' : 'strained'),
+    getRelationship: (e) =>
+      `${e.screenTimeHours}h of screen use alongside ${e.concentrationBlocks} focus blocks shapes neural attention fatigue and places sustained postural demand on the cervical and lumbar spine.`,
+  },
+];
+
+const SYSTEM_LIST: BodySystemId[] = [
+  'muscular',
+  'cardiovascular',
+  'respiratory',
+  'digestive',
+  'skeletal',
+  'nervous',
 ];
 
 interface BodyConnectionMapProps {
   currentEntry: LifestyleEntry;
+  onHighlightSystems: (systems: BodySystemId[], label: string) => void;
   onExploreSystem: (systemId: BodySystemId) => void;
   onOpenFullConnections: () => void;
 }
 
 export const BodyConnectionMap: React.FC<BodyConnectionMapProps> = ({
   currentEntry,
+  onHighlightSystems,
   onExploreSystem,
   onOpenFullConnections,
 }) => {
-  const [selectedId, setSelectedId] = useState<string>(PATHWAYS[0].id);
+  const [selectedId, setSelectedId] = useState<string>('exercise');
 
-  const active = PATHWAYS.find((p) => p.id === selectedId) ?? PATHWAYS[0];
+  const active = NETWORK_ACTIVITIES.find((a) => a.id === selectedId) ?? NETWORK_ACTIVITIES[0];
   const tone = STATE_VISUALS[active.getTone(currentEntry)];
 
+  const handleSelectActivity = (act: NetworkActivity) => {
+    setSelectedId(act.id);
+    onHighlightSystems(act.connectedSystems, act.label);
+  };
+
   return (
-    <section className="rounded-2xl border border-cyan-400/20 bg-[#081229]/80 backdrop-blur-md p-6 space-y-5">
+    <section
+      id="body-connection-network"
+      className="rounded-2xl border border-cyan-400/20 bg-[#081229]/85 backdrop-blur-md p-6 space-y-5"
+    >
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
         <div>
           <div className="text-xs font-medium text-cyan-300 mb-1 flex items-center gap-1.5">
             <GitBranch className="w-3.5 h-3.5" />
-            Body Connection Map
+            Body Connection Network
           </div>
           <h2 className="font-display text-xl font-bold text-white tracking-tight">
-            Interactive Cause-and-Effect Signal Network
+            Interactive Lifestyle-to-Six-Systems Network
           </h2>
+          <p className="text-xs text-slate-300 mt-0.5">
+            Select any lifestyle activity to illuminate its connected physiological systems on both this network and the 3D Human Body.
+          </p>
         </div>
 
         <button
@@ -111,126 +137,176 @@ export const BodyConnectionMap: React.FC<BodyConnectionMapProps> = ({
         </button>
       </div>
 
-      {/* Pathway Selector Tabs */}
-      <div className="flex flex-wrap gap-2">
-        {PATHWAYS.map((p) => {
-          const isSelected = p.id === active.id;
-          return (
-            <button
-              key={p.id}
-              type="button"
-              onClick={() => setSelectedId(p.id)}
-              className={`px-3.5 py-2 rounded-xl text-xs font-semibold border transition-colors cursor-pointer whitespace-nowrap ${
-                isSelected
-                  ? 'bg-cyan-500/20 border-cyan-300 text-white'
-                  : 'bg-[#0B1633] border-slate-700/80 text-slate-300 hover:border-cyan-400/40 hover:text-white'
-              }`}
-            >
-              {p.nodes[0]} → {p.nodes[1]}
-            </button>
-          );
-        })}
-      </div>
-
-      {/* Animated SVG Node Diagram */}
-      <div className="rounded-xl border border-slate-700/70 bg-[#050C1D] p-4 overflow-x-auto">
+      {/* Full Bipartite SVG Connection Network (6 Activities -> 6 Body Systems) */}
+      <div className="rounded-xl border border-slate-700/75 bg-[#050C1D] p-4 overflow-x-auto">
         <svg
-          viewBox="0 0 780 140"
-          className="w-full min-w-[580px] h-32"
+          viewBox="0 0 860 320"
+          className="w-full min-w-[680px] h-[300px]"
           role="img"
-          aria-label={`Cause and effect pathway: ${active.nodes.join(' to ')}`}
+          aria-label="Interactive network connecting lifestyle activities to the six human body systems"
         >
-          <defs>
-            <linearGradient id="cmdMapGrad" x1="0%" y1="0%" x2="100%" y2="0%">
-              <stop offset="0%" stopColor={active.accent} />
-              <stop offset="50%" stopColor="#38BDF8" />
-              <stop offset="100%" stopColor="#A78BFA" />
-            </linearGradient>
-          </defs>
+          {/* Background subtle curves for all activities */}
+          {NETWORK_ACTIVITIES.map((act, aIdx) => {
+            const y1 = 30 + aIdx * 50;
+            const isActiveAct = act.id === active.id;
+            return act.connectedSystems.map((sysId) => {
+              const sIdx = SYSTEM_LIST.indexOf(sysId);
+              const y2 = 30 + sIdx * 50;
+              const d = `M 235 ${y1} C 410 ${y1}, 450 ${y2}, 625 ${y2}`;
+              if (!isActiveAct) {
+                return (
+                  <path
+                    key={`${act.id}-${sysId}`}
+                    d={d}
+                    fill="none"
+                    stroke="rgba(148,163,184,0.12)"
+                    strokeWidth="1.2"
+                  />
+                );
+              }
+              return (
+                <g key={`${act.id}-${sysId}`}>
+                  <path
+                    d={d}
+                    fill="none"
+                    stroke={act.accent}
+                    strokeOpacity="0.45"
+                    strokeWidth="3"
+                  />
+                  <path
+                    d={d}
+                    fill="none"
+                    stroke="#E0F2FE"
+                    strokeWidth="2.2"
+                    strokeDasharray="8 8"
+                    className="animate-dash-flow"
+                  />
+                </g>
+              );
+            });
+          })}
 
-          {/* Animated connector 1 -> 2 */}
-          <line x1="210" y1="70" x2="285" y2="70" stroke="rgba(148,163,184,0.22)" strokeWidth="3" />
-          <line
-            x1="210"
-            y1="70"
-            x2="285"
-            y2="70"
-            stroke="url(#cmdMapGrad)"
-            strokeWidth="3"
-            strokeDasharray="8 6"
-            className="animate-dash-flow"
-          />
+          {/* Left Column: 6 Lifestyle Activity Nodes */}
+          {NETWORK_ACTIVITIES.map((act, idx) => {
+            const y = 10 + idx * 50;
+            const isSelected = act.id === active.id;
+            return (
+              <g
+                key={act.id}
+                onClick={() => handleSelectActivity(act)}
+                className="cursor-pointer"
+              >
+                <rect
+                  x="15"
+                  y={y}
+                  width="220"
+                  height="40"
+                  rx="10"
+                  fill={isSelected ? '#0F2454' : '#0B1633'}
+                  stroke={isSelected ? act.accent : 'rgba(148,163,184,0.3)'}
+                  strokeWidth={isSelected ? '2' : '1'}
+                />
+                <circle cx="33" cy={y + 20} r="4.5" fill={act.accent} />
+                <text
+                  x="46"
+                  y={y + 18}
+                  fill="#F8FAFC"
+                  fontSize="12"
+                  fontWeight="700"
+                >
+                  {act.label}
+                </text>
+                <text
+                  x="46"
+                  y={y + 32}
+                  fill="#94A3B8"
+                  fontSize="10"
+                >
+                  {act.getMetric(currentEntry)}
+                </text>
+              </g>
+            );
+          })}
 
-          {/* Animated connector 2 -> 3 */}
-          <line x1="495" y1="70" x2="570" y2="70" stroke="rgba(148,163,184,0.22)" strokeWidth="3" />
-          <line
-            x1="495"
-            y1="70"
-            x2="570"
-            y2="70"
-            stroke="url(#cmdMapGrad)"
-            strokeWidth="3"
-            strokeDasharray="8 6"
-            className="animate-dash-flow"
-          />
-
-          {/* Node 1: Lifestyle Choice */}
-          <rect x="10" y="28" width="200" height="84" rx="14" fill="#0B1633" stroke={active.accent} strokeWidth="1.6" />
-          <text x="110" y="56" textAnchor="middle" fill={active.accent} fontSize="11" fontWeight="600">
-            Lifestyle Habit
-          </text>
-          <text x="110" y="82" textAnchor="middle" fill="#F8FAFC" fontSize="14" fontWeight="700">
-            {active.nodes[0]}
-          </text>
-
-          {/* Node 2: Primary Body System */}
-          <rect x="285" y="28" width="210" height="84" rx="14" fill="#0F2047" stroke="#38BDF8" strokeWidth="1.8" />
-          <text x="390" y="56" textAnchor="middle" fill="#38BDF8" fontSize="11" fontWeight="600">
-            Primary System
-          </text>
-          <text x="390" y="82" textAnchor="middle" fill="#FFFFFF" fontSize="14" fontWeight="700">
-            {active.nodes[1]}
-          </text>
-
-          {/* Node 3: Interconnected Outcome */}
-          <rect x="570" y="28" width="200" height="84" rx="14" fill="#0B1633" stroke="#A78BFA" strokeWidth="1.6" />
-          <text x="670" y="56" textAnchor="middle" fill="#C4B5FD" fontSize="11" fontWeight="600">
-            Connected Response
-          </text>
-          <text x="670" y="82" textAnchor="middle" fill="#F8FAFC" fontSize="13.5" fontWeight="700">
-            {active.nodes[2]}
-          </text>
+          {/* Right Column: 6 Body System Nodes */}
+          {SYSTEM_LIST.map((sysId, idx) => {
+            const y = 10 + idx * 50;
+            const meta = SYSTEM_META[sysId];
+            const isConnected = active.connectedSystems.includes(sysId);
+            return (
+              <g
+                key={sysId}
+                onClick={() => onExploreSystem(sysId)}
+                className="cursor-pointer"
+              >
+                <rect
+                  x="625"
+                  y={y}
+                  width="220"
+                  height="40"
+                  rx="10"
+                  fill={isConnected ? '#0F2454' : '#0B1633'}
+                  stroke={isConnected ? active.accent : 'rgba(148,163,184,0.28)'}
+                  strokeWidth={isConnected ? '2' : '1'}
+                />
+                <circle
+                  cx="643"
+                  cy={y + 20}
+                  r="4.5"
+                  fill={isConnected ? active.accent : '#64748B'}
+                />
+                <text
+                  x="656"
+                  y={y + 24}
+                  fill={isConnected ? '#FFFFFF' : '#CBD5E1'}
+                  fontSize="12"
+                  fontWeight="700"
+                >
+                  {meta.name}
+                </text>
+              </g>
+            );
+          })}
         </svg>
       </div>
 
-      {/* Mechanism Summary + System Explore Links */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+      {/* Selected Activity Explanation + Highlight Sync */}
+      <div className="rounded-xl border border-slate-700/80 bg-[#0A1633] p-4 flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div className="space-y-1">
-          <div className="text-xs font-semibold" style={{ color: tone.hex }}>
-            Current Pattern Status: {tone.label}
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <span className="font-display font-bold text-white">{active.label}</span>
+            <span className="text-slate-500">→</span>
+            <span className="text-cyan-300 font-semibold">
+              {active.connectedSystems.map((s) => SYSTEM_META[s].shortLabel).join(' + ')}
+            </span>
+            <span className="text-slate-500">·</span>
+            <span className="font-semibold" style={{ color: tone.hex }}>
+              {tone.label}
+            </span>
           </div>
           <p className="text-xs text-slate-200 leading-relaxed max-w-3xl">
-            {active.getDetail(currentEntry)}
+            {active.getRelationship(currentEntry)}
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
           <button
             type="button"
-            onClick={() => onExploreSystem(active.primarySystem)}
-            className="px-3.5 py-2 rounded-xl bg-cyan-500/15 border border-cyan-400/40 text-xs font-semibold text-cyan-200 hover:bg-cyan-500/25 transition-colors cursor-pointer whitespace-nowrap"
+            onClick={() => onHighlightSystems(active.connectedSystems, active.label)}
+            className="px-3.5 py-2 rounded-xl bg-cyan-500/15 border border-cyan-400/40 text-xs font-semibold text-cyan-200 hover:bg-cyan-500/25 cursor-pointer whitespace-nowrap"
           >
-            Inspect {SYSTEM_META[active.primarySystem].shortLabel}
+            Highlight on 3D Body
           </button>
-          {active.secondarySystem && (
+          {active.connectedSystems.slice(0, 2).map((sysId) => (
             <button
+              key={sysId}
               type="button"
-              onClick={() => onExploreSystem(active.secondarySystem!)}
-              className="px-3.5 py-2 rounded-xl bg-violet-500/15 border border-violet-400/40 text-xs font-semibold text-violet-200 hover:bg-violet-500/25 transition-colors cursor-pointer whitespace-nowrap"
+              onClick={() => onExploreSystem(sysId)}
+              className="px-3 py-2 rounded-xl bg-[#0F2147] border border-slate-700 text-xs font-semibold text-white hover:border-cyan-400/50 cursor-pointer whitespace-nowrap"
             >
-              Inspect {SYSTEM_META[active.secondarySystem].shortLabel}
+              {SYSTEM_META[sysId].shortLabel}
             </button>
-          )}
+          ))}
         </div>
       </div>
     </section>
